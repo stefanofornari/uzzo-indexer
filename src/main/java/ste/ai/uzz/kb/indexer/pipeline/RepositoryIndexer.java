@@ -1,0 +1,230 @@
+/*
+ * Copyright 2026 the original author or authors from the Uzzo and Uzzo Indexer project
+ * (https://stefanofornari.github.io/uzzo-indexer).
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package ste.ai.uzz.kb.indexer.pipeline;
+
+import org.apache.lucene.document.Document;
+import org.apache.lucene.document.Field;
+import org.apache.lucene.document.StoredField;
+import org.apache.lucene.document.StringField;
+import org.apache.lucene.document.TextField;
+import org.apache.lucene.index.IndexWriter;
+import org.apache.lucene.index.StoredFields;
+import org.apache.lucene.index.Term;
+import org.apache.lucene.search.IndexSearcher;
+import org.apache.lucene.store.AlreadyClosedException;
+import org.apache.lucene.search.ScoreDoc;
+import org.apache.lucene.search.SearcherManager;
+import org.apache.lucene.search.TermQuery;
+import org.apache.lucene.search.TopDocs;
+import ste.ai.uzz.kb.indexer.ClassifiedFile;
+import ste.ai.uzz.kb.indexer.FileClassification;
+import ste.ai.uzz.kb.indexer.FileClassifier;
+import ste.ai.uzz.kb.indexer.GitIgnoreMatcher;
+import ste.ai.uzz.kb.indexer.RepositoryClassifier;
+import ste.ai.uzz.kb.indexer.spec.SpecSection;
+import ste.ai.uzz.kb.indexer.symbol.SymbolUnit;
+
+import java.io.Closeable;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.BiConsumer;
+
+/**
+ * Walks a repository, classifies its files, and keeps the index in sync with
+ * what's actually on disk: an unchanged file is never re-parsed or
+ * rewritten; a changed file has its documents replaced; a file that has
+ * disappeared has its documents purged. Every document is written with
+ * {@link IndexWriter#updateDocument}, keyed on a stable {@code id}, so
+ * writing the same unit twice updates it rather than duplicating it.
+ *
+ * <p>Reads (for the known-hash comparison and for tests) go through a
+ * {@link SearcherManager}, so they see the writer's own pending changes
+ * without requiring a full commit.
+ */
+public final class RepositoryIndexer implements Closeable, Reindexable {
+
+    private final IndexWriter writer;
+    private final SearcherManager searcherManager;
+    private final SymbolSource symbolSource;
+    private final SpecSource specSource;
+    private final BiConsumer<Path, Exception> onFileError;
+
+    public RepositoryIndexer(IndexWriter writer, SymbolSource symbolSource, SpecSource specSource) throws IOException {
+        this(writer, symbolSource, specSource, (path, error) -> { });
+    }
+
+    /**
+     * @param onFileError told about every file that could not be indexed (unparsable, not UTF-8, unreadable);
+     *                    the pass carries on with the remaining files
+     */
+    public RepositoryIndexer(IndexWriter writer, SymbolSource symbolSource, SpecSource specSource,
+                             BiConsumer<Path, Exception> onFileError) throws IOException {
+        this.writer = writer;
+        this.onFileError = onFileError;
+        this.searcherManager = new SearcherManager(writer, null);
+        this.symbolSource = symbolSource;
+        this.specSource = specSource;
+    }
+
+    /**
+     * Brings the index in line with the files under {@code root}. Safe to call from several threads
+     * (for instance a manual call at IDE startup and the {@link RepositoryWatcher}): passes are serialized.
+     * A file that cannot be indexed is reported to the error handler and left unrecorded, so it is retried
+     * on the next pass once it has been fixed; it never aborts the pass.
+     */
+    @Override
+    public synchronized void reindex(Path root) throws IOException {
+        RepositoryClassifier classifier = new RepositoryClassifier(new FileClassifier(GitIgnoreMatcher.forRoot(root)));
+        Map<String, String> knownHashes = readKnownFileHashes();
+        Set<String> seenPaths = new HashSet<>();
+
+        for (ClassifiedFile classified : classifier.classify(root)) {
+            if (classified.classification() == FileClassification.IGNORE) {
+                continue;
+            }
+            String relativePath = root.relativize(classified.path()).toString().replace('\\', '/');
+            seenPaths.add(relativePath);
+            try {
+                indexFile(root, classified, relativePath, knownHashes.get(relativePath));
+            } catch (AlreadyClosedException e) {
+                throw e; // the indexer is shutting down: not a per-file problem
+            } catch (IOException | RuntimeException e) {
+                onFileError.accept(classified.path(), e);
+            }
+        }
+
+        for (String knownPath : knownHashes.keySet()) {
+            if (!seenPaths.contains(knownPath)) {
+                writer.deleteDocuments(new Term("path", knownPath));
+            }
+        }
+
+        searcherManager.maybeRefresh();
+    }
+
+    private void indexFile(Path root, ClassifiedFile classified, String relativePath, String knownHash) throws IOException {
+        String hash = sha256(Files.readString(classified.path())); // throws on non-UTF-8 content
+        if (hash.equals(knownHash)) {
+            return; // unchanged: skip entirely, no re-parse or rewrite
+        }
+
+        // Extract before touching the index, so a failure leaves the previous documents (and the old hash,
+        // hence a retry on the next pass) exactly as they were.
+        List<SymbolUnit> symbols = List.of();
+        List<SpecSection> sections = List.of();
+        if (classified.classification() == FileClassification.CODE) {
+            symbols = symbolSource.extract(root, classified.path());
+        } else if (classified.classification() == FileClassification.SPEC) {
+            sections = specSource.split(root, classified.path());
+        }
+
+        writer.deleteDocuments(new Term("path", relativePath));
+        writer.updateDocument(new Term("id", "file:" + relativePath), fileDocument(relativePath, hash));
+        for (SymbolUnit unit : symbols) {
+            writer.updateDocument(new Term("id", unit.id()), symbolDocument(unit, relativePath));
+        }
+        for (SpecSection section : sections) {
+            writer.updateDocument(new Term("id", section.id()), specDocument(section, relativePath));
+        }
+    }
+
+    public IndexSearcher acquireSearcher() throws IOException {
+        searcherManager.maybeRefresh();
+        return searcherManager.acquire();
+    }
+
+    public void releaseSearcher(IndexSearcher searcher) throws IOException {
+        searcherManager.release(searcher);
+    }
+
+    @Override
+    public void close() throws IOException {
+        searcherManager.close();
+    }
+
+    private Map<String, String> readKnownFileHashes() throws IOException {
+        Map<String, String> hashes = new HashMap<>();
+        IndexSearcher searcher = acquireSearcher();
+        try {
+            TopDocs top = searcher.search(new TermQuery(new Term("type", "file")), Integer.MAX_VALUE);
+            StoredFields stored = searcher.getIndexReader().storedFields();
+            for (ScoreDoc scoreDoc : top.scoreDocs) {
+                Document doc = stored.document(scoreDoc.doc);
+                hashes.put(doc.get("path"), doc.get("contentHash"));
+            }
+        } finally {
+            releaseSearcher(searcher);
+        }
+        return hashes;
+    }
+
+    private static Document fileDocument(String path, String hash) {
+        Document doc = new Document();
+        doc.add(new StringField("id", "file:" + path, Field.Store.YES));
+        doc.add(new StringField("type", "file", Field.Store.YES));
+        doc.add(new StringField("path", path, Field.Store.YES));
+        doc.add(new StringField("contentHash", hash, Field.Store.YES));
+        return doc;
+    }
+
+    private static Document symbolDocument(SymbolUnit unit, String path) {
+        Document doc = new Document();
+        doc.add(new StringField("id", unit.id(), Field.Store.YES));
+        doc.add(new StringField("type", "symbol", Field.Store.YES));
+        doc.add(new StringField("kind", unit.kind(), Field.Store.YES));
+        doc.add(new StringField("path", path, Field.Store.YES));
+        doc.add(new TextField("fqnText", unit.fqn(), Field.Store.YES));
+        doc.add(new TextField("signature", unit.signature(), Field.Store.YES));
+        doc.add(new TextField("doc", unit.javadoc(), Field.Store.YES));
+        doc.add(new StoredField("startLine", unit.startLine()));
+        doc.add(new StoredField("endLine", unit.endLine()));
+        for (String call : unit.calls()) {
+            doc.add(new StringField("calls", call, Field.Store.YES));
+        }
+        return doc;
+    }
+
+    private static Document specDocument(SpecSection section, String path) {
+        Document doc = new Document();
+        doc.add(new StringField("id", section.id(), Field.Store.YES));
+        doc.add(new StringField("type", "spec", Field.Store.YES));
+        doc.add(new StringField("path", path, Field.Store.YES));
+        doc.add(new TextField("headingPath", section.headingPath(), Field.Store.YES));
+        doc.add(new TextField("text", section.text(), Field.Store.YES));
+        return doc;
+    }
+
+    private static String sha256(String content) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] hash = digest.digest(content.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(hash);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 not available", e);
+        }
+    }
+}
