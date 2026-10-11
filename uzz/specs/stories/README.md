@@ -25,6 +25,7 @@
 | US-000014 | `Neighbors` traces call edges in both directions | DONE |
 | US-000015 | `AddSummary` records a summary and triggers its embedding | DONE |
 | US-000016 | `RepoMap` shows the repository tree, honest about missing summaries | DONE |
+| US-000019 | `IndexFile` makes one file searchable right now | DONE |
 
 ## Runtime
 

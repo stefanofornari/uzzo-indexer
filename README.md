@@ -56,10 +56,13 @@ LangChain4j agent — the wrapper layer only translates calling conventions.
 | **Neighbors** | Call-graph edges in either direction (`callees` / `callers`) for a method id | `indexer.neighbors.NeighborFinder` |
 | **AddSummary** | Attaches an LLM-written summary (+ keywords, responsibilities) to a document, then embeds it | `indexer.summary.DocumentSummaryWriter` |
 | **RepoMap** | Nested file-tree view, each file showing its summary line if it has one | `indexer.repomap.RepoMapBuilder` |
+| **IndexFile** | Makes one added/edited/deleted file searchable immediately; returns `INDEXED`, `UNCHANGED`, `REMOVED`, `IGNORED` or `FAILED: reason` | `indexer.pipeline.IndexFileService` |
 
 A typical loop: `Search` → `Outline` a promising file → `FetchSnippet` the
 one method that matters → `AddSummary` once you understand it, so the next
-visit (yours or a future session's) doesn't pay that cost again.
+visit (yours or a future session's) doesn't pay that cost again. After the agent
+adds or edits a file itself, `IndexFile` makes it searchable on the spot instead of
+waiting for the watcher.
 
 Two things worth knowing if you're wiring these into an `AiServices`
 instance yourself:
@@ -135,6 +138,23 @@ appears; passes are serialized, so a manual `reindex()` and a watcher-triggered 
 never overlap; a file that cannot be indexed (half-typed Java, non-UTF-8 bytes) is
 reported to the `RepositoryIndexer` error handler (4-argument constructor), skipped,
 and retried on the next pass; `close()` lets a running pass finish before stopping.
+
+### Indexing one file on demand
+
+`IndexFileService` (wrapped by the `IndexFile` tool) brings the index in line with a
+single file and returns only once a `Search` can see the change. It works with or
+without a running watcher, and for any file under one of the roots you give it:
+
+```java
+IndexFileService service = new IndexFileService(indexer, List.of(repoRoot, otherRoot));
+IndexFileTool tool = new IndexFileTool(service);   // register with your LangChain4j agent
+```
+
+The path may be absolute or relative to a root; `../` cannot be used to leave a root.
+A deleted file is purged, an ignored file is reported as `IGNORED` (and purged if it was
+indexed before), and a file that cannot be indexed comes back as `FAILED: reason` with its
+previous documents left in place. It shares the lock with `reindex()`, so it simply waits
+if a pass is running. It does not write a summary; that is still `AddSummary`.
 
 ### Reading the index
 

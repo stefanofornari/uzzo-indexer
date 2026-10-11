@@ -47,6 +47,23 @@ class RepositoryClassifierTest {
         assertEquals(FileClassification.IGNORE, classificationOf(result, repo.resolve("Foo.class")));
     }
 
+    @Test
+    void aBareGitignorePatternIgnoresMatchingFilesAtTheRootAndInSubdirectories(@TempDir Path repo) throws IOException {
+        Files.writeString(repo.resolve(".gitignore"), "Secret.java\n*.gen.java\n");
+        Files.createDirectories(repo.resolve("sub"));
+        Files.writeString(repo.resolve("Secret.java"), "class Secret {}");
+        Files.writeString(repo.resolve("sub/Secret.java"), "class Secret {}");
+        Files.writeString(repo.resolve("Model.gen.java"), "class Model {}");
+        Files.writeString(repo.resolve("Other.java"), "class Other {}");
+
+        List<ClassifiedFile> result = classify(repo);
+
+        assertEquals(FileClassification.IGNORE, classificationOf(result, repo.resolve("Secret.java")));
+        assertEquals(FileClassification.IGNORE, classificationOf(result, repo.resolve("sub/Secret.java")));
+        assertEquals(FileClassification.IGNORE, classificationOf(result, repo.resolve("Model.gen.java")));
+        assertEquals(FileClassification.CODE, classificationOf(result, repo.resolve("Other.java")));
+    }
+
     private static List<ClassifiedFile> classify(Path repo) throws IOException {
         GitIgnoreMatcher gitIgnore = GitIgnoreMatcher.forRoot(repo);
         FileClassifier classifier = new FileClassifier(gitIgnore);

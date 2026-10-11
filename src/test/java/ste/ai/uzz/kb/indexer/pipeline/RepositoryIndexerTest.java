@@ -241,6 +241,179 @@ class RepositoryIndexerTest {
         assertEquals(1, source.calls.get(), "the second pass should see the first one's result and skip the file");
     }
 
+    @Test
+    void indexFileMakesANewFileSearchableAsSoonAsItReturns(@TempDir Path repo) throws IOException {
+        Files.writeString(repo.resolve("Foo.java"), fooWithMethod("run"));
+
+        try (RepositoryIndexer indexer = newIndexer(new SymbolExtractor(), new SpecSectionSplitter())) {
+            IndexFileResult result = indexer.indexFile(repo, repo.resolve("Foo.java"));
+
+            assertEquals(IndexFileResult.Status.INDEXED, result.status());
+            assertTrue(count(indexer, "path", "Foo.java") > 0);
+        }
+    }
+
+    @Test
+    void indexFileOnlyTouchesTheGivenFile(@TempDir Path repo) throws IOException {
+        Files.writeString(repo.resolve("A.java"), fooWithMethod("run", "A"));
+        Files.writeString(repo.resolve("B.java"), fooWithMethod("run", "B"));
+
+        try (RepositoryIndexer indexer = newIndexer(new SymbolExtractor(), new SpecSectionSplitter())) {
+            indexer.indexFile(repo, repo.resolve("B.java"));
+
+            assertEquals(0, count(indexer, "path", "A.java"), "other files must be left to reindex()/the watcher");
+            assertTrue(count(indexer, "path", "B.java") > 0);
+        }
+    }
+
+    @Test
+    void indexFileOnAnUnchangedFileReportsUnchangedAndDoesNotReExtract(@TempDir Path repo) throws IOException {
+        Files.writeString(repo.resolve("Foo.java"), fooWithMethod("run"));
+        CountingSymbolSource counting = new CountingSymbolSource();
+
+        try (RepositoryIndexer indexer = newIndexer(counting, new SpecSectionSplitter())) {
+            indexer.indexFile(repo, repo.resolve("Foo.java"));
+            IndexFileResult second = indexer.indexFile(repo, repo.resolve("Foo.java"));
+
+            assertEquals(IndexFileResult.Status.UNCHANGED, second.status());
+            assertEquals(1, counting.calls.get());
+        }
+    }
+
+    @Test
+    void indexFileAfterAReindexOfTheSameContentIsUnchanged(@TempDir Path repo) throws IOException {
+        Files.writeString(repo.resolve("Foo.java"), fooWithMethod("run"));
+
+        try (RepositoryIndexer indexer = newIndexer(new SymbolExtractor(), new SpecSectionSplitter())) {
+            indexer.reindex(repo);
+
+            assertEquals(IndexFileResult.Status.UNCHANGED, indexer.indexFile(repo, repo.resolve("Foo.java")).status());
+        }
+    }
+
+    @Test
+    void indexFileReplacesThePreviousDocumentsOfAnEditedFile(@TempDir Path repo) throws IOException {
+        Path file = repo.resolve("A.java");
+        Files.writeString(file, "package com.acme;\npublic class A {\n    public void run() { }\n    public void v1() { }\n}\n");
+
+        try (RepositoryIndexer indexer = newIndexer(new SymbolExtractor(), new SpecSectionSplitter())) {
+            indexer.indexFile(repo, file);
+            Files.writeString(file, "package com.acme;\npublic class A {\n    public void run() { }\n    public void v2() { }\n}\n");
+            IndexFileResult result = indexer.indexFile(repo, file);
+
+            assertEquals(IndexFileResult.Status.INDEXED, result.status());
+            assertEquals(1, count(indexer, "id", "sym:A.java#com.acme.A.run()"), "no duplicates for a stable id");
+            assertEquals(0, count(indexer, "id", "sym:A.java#com.acme.A.v1()"), "the removed method must be gone");
+            assertEquals(1, count(indexer, "id", "sym:A.java#com.acme.A.v2()"));
+        }
+    }
+
+    @Test
+    void indexFileOnADeletedFilePurgesItsDocuments(@TempDir Path repo) throws IOException {
+        Path a = repo.resolve("A.java");
+        Files.writeString(a, fooWithMethod("run", "A"));
+        Files.writeString(repo.resolve("B.java"), fooWithMethod("run", "B"));
+
+        try (RepositoryIndexer indexer = newIndexer(new SymbolExtractor(), new SpecSectionSplitter())) {
+            indexer.reindex(repo);
+            Files.delete(a);
+            IndexFileResult result = indexer.indexFile(repo, a);
+
+            assertEquals(IndexFileResult.Status.REMOVED, result.status());
+            assertEquals(0, count(indexer, "path", "A.java"));
+            assertTrue(count(indexer, "path", "B.java") > 0, "other files must survive");
+        }
+    }
+
+    @Test
+    void indexFileOnAFileThatNeverExistedFailsAndLeavesTheIndexAlone(@TempDir Path repo) throws IOException {
+        Files.writeString(repo.resolve("B.java"), fooWithMethod("run", "B"));
+
+        try (RepositoryIndexer indexer = newIndexer(new SymbolExtractor(), new SpecSectionSplitter())) {
+            indexer.reindex(repo);
+            IndexFileResult result = indexer.indexFile(repo, repo.resolve("Nope.java"));
+
+            assertEquals(IndexFileResult.Status.FAILED, result.status());
+            assertEquals("file not found", result.reason());
+            assertTrue(count(indexer, "path", "B.java") > 0);
+        }
+    }
+
+    @Test
+    void indexFileOnAnIgnoredFileReportsIgnoredAndAddsNothing(@TempDir Path repo) throws IOException {
+        Files.writeString(repo.resolve(".gitignore"), "Secret.java\n");
+        Files.writeString(repo.resolve("Secret.java"), fooWithMethod("run", "Secret"));
+
+        try (RepositoryIndexer indexer = newIndexer(new SymbolExtractor(), new SpecSectionSplitter())) {
+            IndexFileResult result = indexer.indexFile(repo, repo.resolve("Secret.java"));
+
+            assertEquals(IndexFileResult.Status.IGNORED, result.status());
+            assertEquals(0, count(indexer, "path", "Secret.java"));
+        }
+    }
+
+    @Test
+    void indexFileOnAFileThatBecameIgnoredPurgesItsDocuments(@TempDir Path repo) throws IOException {
+        Files.writeString(repo.resolve("Secret.java"), fooWithMethod("run", "Secret"));
+
+        try (RepositoryIndexer indexer = newIndexer(new SymbolExtractor(), new SpecSectionSplitter())) {
+            indexer.reindex(repo);
+            assertTrue(count(indexer, "path", "Secret.java") > 0);
+            Files.writeString(repo.resolve(".gitignore"), "Secret.java\n");
+
+            assertEquals(IndexFileResult.Status.IGNORED, indexer.indexFile(repo, repo.resolve("Secret.java")).status());
+            assertEquals(0, count(indexer, "path", "Secret.java"), "same outcome a reindex() would produce");
+        }
+    }
+
+    @Test
+    void indexFileOnAFileBrokenAfterBeingIndexedFailsAndKeepsTheOldDocuments(@TempDir Path repo) throws IOException {
+        Path file = repo.resolve("Foo.java");
+        Files.writeString(file, fooWithMethod("run"));
+
+        try (RepositoryIndexer indexer = newIndexer(new SymbolExtractor(), new SpecSectionSplitter())) {
+            indexer.indexFile(repo, file);
+            Files.writeString(file, "public class Foo { void run( {{{ ");
+            IndexFileResult result = indexer.indexFile(repo, file);
+
+            assertEquals(IndexFileResult.Status.FAILED, result.status());
+            assertFalse(result.reason().isBlank(), "the LLM needs the reason");
+            assertEquals(1, count(indexer, "id", "sym:Foo.java#com.acme.Foo.run()"), "old documents must remain");
+        }
+    }
+
+    @Test
+    void indexFileAcceptsAPathRelativeToTheRoot(@TempDir Path repo) throws IOException {
+        Files.createDirectories(repo.resolve("sub"));
+        Files.writeString(repo.resolve("sub/Foo.java"), fooWithMethod("run"));
+
+        try (RepositoryIndexer indexer = newIndexer(new SymbolExtractor(), new SpecSectionSplitter())) {
+            IndexFileResult result = indexer.indexFile(repo, Path.of("sub/Foo.java"));
+
+            assertEquals(IndexFileResult.Status.INDEXED, result.status());
+            assertTrue(count(indexer, "path", "sub/Foo.java") > 0);
+        }
+    }
+
+    @Test
+    void indexFileWaitsForARunningPassInsteadOfInterleavingWithIt(@TempDir Path repo) throws Exception {
+        Files.writeString(repo.resolve("A.java"), fooWithMethod("run", "A"));
+        Files.writeString(repo.resolve("B.java"), fooWithMethod("run", "B"));
+        OverlapDetectingSymbolSource source = new OverlapDetectingSymbolSource();
+
+        try (RepositoryIndexer indexer = newIndexer(source, new SpecSectionSplitter())) {
+            Thread pass = new Thread(() -> reindexQuietly(indexer, repo));
+            pass.start();
+            Thread.sleep(50); // let the pass get into extraction
+            IndexFileResult result = indexer.indexFile(repo, repo.resolve("B.java"));
+            pass.join();
+
+            assertEquals(1, source.maxConcurrent.get(), "indexFile must not extract while a pass is extracting");
+            assertEquals(IndexFileResult.Status.UNCHANGED, result.status(), "it sees what the pass already wrote");
+            assertTrue(count(indexer, "path", "B.java") > 0);
+        }
+    }
+
     private static void reindexQuietly(RepositoryIndexer indexer, Path repo) {
         try {
             indexer.reindex(repo);

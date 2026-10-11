@@ -109,7 +109,7 @@ public final class RepositoryIndexer implements Closeable, Reindexable {
             String relativePath = root.relativize(classified.path()).toString().replace('\\', '/');
             seenPaths.add(relativePath);
             try {
-                indexFile(root, classified, relativePath, knownHashes.get(relativePath));
+                indexClassified(root, classified, relativePath, knownHashes.get(relativePath));
             } catch (AlreadyClosedException e) {
                 throw e; // the indexer is shutting down: not a per-file problem
             } catch (IOException | RuntimeException e) {
@@ -126,10 +126,47 @@ public final class RepositoryIndexer implements Closeable, Reindexable {
         searcherManager.maybeRefresh();
     }
 
-    private void indexFile(Path root, ClassifiedFile classified, String relativePath, String knownHash) throws IOException {
+    /**
+     * Brings the index in line with the single file {@code file} (absolute, or relative to {@code root}) and
+     * returns only once the change is visible to searchers. Same per-file rules as {@link #reindex}, and
+     * serialized with it. Never throws for a problem with the file itself; that is reported as
+     * {@link IndexFileResult.Status#FAILED}.
+     */
+    public synchronized IndexFileResult indexFile(Path root, Path file) throws IOException {
+        Path absolute = (file.isAbsolute() ? file : root.resolve(file)).normalize();
+        String relativePath = root.relativize(absolute).toString().replace('\\', '/');
+        FileClassification classification = new FileClassifier(GitIgnoreMatcher.forRoot(root)).classify(absolute);
+        try {
+            if (classification == FileClassification.IGNORE) {
+                writer.deleteDocuments(new Term("path", relativePath)); // as reindex() would, if it was indexed before
+                searcherManager.maybeRefresh();
+                return IndexFileResult.of(IndexFileResult.Status.IGNORED);
+            }
+            if (!Files.isRegularFile(absolute)) {
+                String known = knownHash(relativePath);
+                if (known == null) {
+                    return IndexFileResult.failed("file not found");
+                }
+                writer.deleteDocuments(new Term("path", relativePath));
+                searcherManager.maybeRefresh();
+                return IndexFileResult.of(IndexFileResult.Status.REMOVED);
+            }
+            boolean written = indexClassified(root, new ClassifiedFile(absolute, classification), relativePath,
+                    knownHash(relativePath));
+            searcherManager.maybeRefresh();
+            return IndexFileResult.of(written ? IndexFileResult.Status.INDEXED : IndexFileResult.Status.UNCHANGED);
+        } catch (AlreadyClosedException e) {
+            throw e;
+        } catch (IOException | RuntimeException e) {
+            return IndexFileResult.failed(String.valueOf(e.getMessage()));
+        }
+    }
+
+    /** @return true if the file's documents were (re)written, false if it was unchanged */
+    private boolean indexClassified(Path root, ClassifiedFile classified, String relativePath, String knownHash) throws IOException {
         String hash = sha256(Files.readString(classified.path())); // throws on non-UTF-8 content
         if (hash.equals(knownHash)) {
-            return; // unchanged: skip entirely, no re-parse or rewrite
+            return false; // unchanged: skip entirely, no re-parse or rewrite
         }
 
         // Extract before touching the index, so a failure leaves the previous documents (and the old hash,
@@ -149,6 +186,19 @@ public final class RepositoryIndexer implements Closeable, Reindexable {
         }
         for (SpecSection section : sections) {
             writer.updateDocument(new Term("id", section.id()), specDocument(section, relativePath));
+        }
+        return true;
+    }
+
+    private String knownHash(String relativePath) throws IOException {
+        IndexSearcher searcher = acquireSearcher();
+        try {
+            TopDocs top = searcher.search(new TermQuery(new Term("id", "file:" + relativePath)), 1);
+            return top.scoreDocs.length == 0
+                    ? null
+                    : searcher.getIndexReader().storedFields().document(top.scoreDocs[0].doc).get("contentHash");
+        } finally {
+            releaseSearcher(searcher);
         }
     }
 

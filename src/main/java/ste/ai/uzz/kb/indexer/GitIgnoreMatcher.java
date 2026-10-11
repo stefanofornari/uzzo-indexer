@@ -54,7 +54,8 @@ public final class GitIgnoreMatcher {
         List<PathMatcher> patterns = Files.readAllLines(gitignore).stream()
                 .map(String::strip)
                 .filter(line -> !line.isEmpty() && !line.startsWith("#"))
-                .map(line -> fs.getPathMatcher("glob:" + toGlob(line)))
+                .flatMap(line -> toGlobs(line).stream())
+                .map(glob -> fs.getPathMatcher("glob:" + glob))
                 .collect(Collectors.toList());
         return new GitIgnoreMatcher(root, patterns);
     }
@@ -64,9 +65,10 @@ public final class GitIgnoreMatcher {
         return patterns.stream().anyMatch(pattern -> pattern.matches(relative));
     }
 
-    private static String toGlob(String pattern) {
+    private static List<String> toGlobs(String pattern) {
         String glob = pattern.endsWith("/") ? pattern + "**" : pattern;
-        // A pattern with no slash matches the name at any depth in the tree.
-        return glob.contains("/") ? glob : "**/" + glob;
+        // A pattern with no slash matches the name at any depth in the tree, the root included
+        // ("**/" alone needs at least one directory above the name, so the bare form is added too).
+        return glob.contains("/") ? List.of(glob) : List.of(glob, "**/" + glob);
     }
 }
