@@ -36,15 +36,15 @@ so a running agent session — or a fresh one — never pays the cost of
 rebuilding understanding it already had.
 
 Full requirements and acceptance criteria for every piece of this live in
-[`uzz/specs/stories/`](uzz/specs/stories/README.md), organized by domain
-(`INDEXING`, `TOOLS`, `RUNTIME`). This README is the orientation layer; that
+[`uzz/stories/`](uzz/stories/index.md), organized by domain
+(`indexing`, `tools`, `runtime`). This README is the orientation layer; that
 backlog is the source of truth for exact behavior.
 
 ## Tools implemented
 
-Each tool is a thin `@Tool`-annotated wrapper (package `ste.ai.uzz.kb.tools`)
+Each tool is a thin `@Tool`-annotated wrapper (package `ste.uzzo.kb.tools`)
 around a real, independently-testable class (package
-`ste.ai.uzz.kb.indexer.*`) that carries all the actual logic. This split
+`ste.uzzo.kb.indexer.*`) that carries all the actual logic. This split
 exists so every tool's behavior can be verified without needing a live
 LangChain4j agent — the wrapper layer only translates calling conventions.
 
@@ -80,11 +80,11 @@ instance yourself:
 ### Building and updating the index
 
 ```java
-import ste.ai.uzz.kb.indexer.pipeline.*;
-import ste.ai.uzz.kb.indexer.analysis.IndexAnalyzers;
-import ste.ai.uzz.kb.indexer.similarity.IndexSimilarities;
-import ste.ai.uzz.kb.indexer.symbol.SymbolExtractor;
-import ste.ai.uzz.kb.indexer.spec.SpecSectionSplitter;
+import ste.uzzo.kb.indexer.pipeline.*;
+import ste.uzzo.kb.indexer.analysis.IndexAnalyzers;
+import ste.uzzo.kb.indexer.similarity.IndexSimilarities;
+import ste.uzzo.kb.indexer.symbol.SymbolExtractor;
+import ste.uzzo.kb.indexer.spec.SpecSectionSplitter;
 import org.apache.lucene.index.IndexWriter;
 import org.apache.lucene.index.IndexWriterConfig;
 import org.apache.lucene.store.Directory;
@@ -110,7 +110,8 @@ try (IndexWriter writer = new IndexWriter(dir, config);
 `reindex()` is safe to call repeatedly and often: it hashes each file's
 content, skips anything unchanged (no re-parsing, no rewrite), replaces
 documents for anything changed, and purges documents for anything deleted
-from disk — all without a full rebuild. See `INDEXING/US-000008` for the
+from disk — all without a full rebuild. See
+[`indexing/US-000008`](uzz/stories/indexing/US-000008/US-000008.md) for the
 exact behavior this guarantees.
 
 ### Keeping the index current while files change
@@ -165,8 +166,8 @@ unmanaged reader:
 ```java
 IndexSearcher searcher = indexer.acquireSearcher();
 try {
-    var searchTool = new ste.ai.uzz.kb.tools.SearchTool(
-        new ste.ai.uzz.kb.indexer.search.HybridSearcher(
+    var searchTool = new ste.uzzo.kb.tools.SearchTool(
+        new ste.uzzo.kb.indexer.search.HybridSearcher(
             searcher, IndexAnalyzers.perField(), embeddingGenerator));
     // ... use the tool ...
 } finally {
@@ -187,7 +188,8 @@ a document in place rather than duplicating it.
 Summaries and embeddings are **not** generated automatically during
 `reindex()`. They're written on demand, by `AddSummary`, when an agent has
 actually read and understood something — this is a deliberate choice over a
-batch/local-LLM summarization pass (see `TOOLS/US-000015` notes for the
+batch/local-LLM summarization pass (see
+[`tools/US-000015`](uzz/stories/tools/US-000015/notes.md) for the
 reasoning). A freshly indexed repository is fully searchable by keyword
 immediately; concept search and `RepoMap` summary lines fill in gradually
 as `AddSummary` gets used.
@@ -198,23 +200,25 @@ as `AddSummary` gets used.
 mvn test
 ```
 
-Requires **Java 21**. Dependencies: Lucene `10.5.1`, JavaParser `3.26.4`,
-LangChain4j `1.16.1-beta26` (`langchain4j-core` +
-`langchain4j-embeddings-all-minilm-l6-v2-q`, an in-process ONNX embedding
-model — no network call, no API key).
+Requires **Java 21**. Dependencies: Lucene `10.5.1`, JavaParser `3.28.2`,
+LangChain4j `1.20.2-beta30` (`langchain4j-embeddings-all-minilm-l6-v2-q`, an
+in-process ONNX embedding model — no network call, no API key), JUnit Jupiter
+`6.1.3` for tests.
 
 ## Known limitations
 
 - **Call resolution is same-file only.** `Neighbors`/`SymbolUnit.calls()`
   only resolves calls to methods declared in the same file being parsed —
   a call to a method in another file is never captured, even if that method
-  is indexed elsewhere. See `INDEXING/US-000009`.
+  is indexed elsewhere. See
+  [`indexing/US-000009`](uzz/stories/indexing/US-000009/US-000009.md).
 - **No spec ↔ code cross-referencing.** A `trace()`-style tool (which
   requirement does this class implement?) was deliberately scoped out when
-  `TOOLS` was defined — it needs a concept-dictionary/ID-matching mechanism
-  that doesn't exist yet.
+  the `tools` domain was defined — it needs a concept-dictionary/ID-matching
+  mechanism that doesn't exist yet.
 - **The watcher is only as good as the OS notifications.** `RepositoryWatcher`
-  (`RUNTIME/US-000018`) coalesces bursts and treats an `OVERFLOW` as "anything
+  ([`runtime/US-000018`](uzz/stories/runtime/US-000018/US-000018.md)) coalesces
+  bursts and treats an `OVERFLOW` as "anything
   may have changed", but a watched root on a network share may deliver no events
   at all. That is why `reindex()` stays independently callable: call it at startup
   and whenever you want certainty.
@@ -230,7 +234,7 @@ model — no network call, no API key).
 
 For the full, authoritative status of every piece of this (what's done,
 what's still open, and the reasoning behind every non-obvious decision),
-see [`uzz/specs/stories/README.md`](uzz/specs/stories/README.md) and each
+see [`uzz/stories/index.md`](uzz/stories/index.md) and each
 story's own `notes.md`.
 
 ## License
