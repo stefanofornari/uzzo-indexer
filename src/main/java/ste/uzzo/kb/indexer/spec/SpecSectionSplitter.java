@@ -67,11 +67,14 @@ public final class SpecSectionSplitter implements ste.uzzo.kb.indexer.pipeline.S
 
     /** Builds the heading tree from raw Markdown text. */
     private Node parse(String content) {
-        Node root = new Node(0, null);
+        Node root = new Node(0, null, 0);
         Deque<Node> stack = new ArrayDeque<>();
         stack.push(root);
 
-        for (String line : content.split("\n", -1)) {
+        String[] lines = content.split("\n", -1);
+        for (int i = 0; i < lines.length; i++) {
+            String line = lines[i];
+            int lineNumber = i + 1;
             Matcher m = HEADING.matcher(line);
             if (m.matches()) {
                 int level = m.group(1).length();
@@ -79,14 +82,24 @@ public final class SpecSectionSplitter implements ste.uzzo.kb.indexer.pipeline.S
                 while (stack.peek().level >= level) {
                     stack.pop();
                 }
-                Node node = new Node(level, title);
+                Node node = new Node(level, title, lineNumber);
                 stack.peek().children.add(node);
                 stack.push(node);
+                markLastLine(stack, lineNumber);
             } else {
                 stack.peek().ownText.append(line).append('\n');
+                if (!line.isBlank()) {
+                    markLastLine(stack, lineNumber);
+                }
             }
         }
         return root;
+    }
+
+    private static void markLastLine(Deque<Node> stack, int lineNumber) {
+        for (Node node : stack) {
+            node.lastLine = lineNumber;
+        }
     }
 
     /**
@@ -99,6 +112,7 @@ public final class SpecSectionSplitter implements ste.uzzo.kb.indexer.pipeline.S
     private String emit(Node node, List<String> ancestorPath, String path, List<SpecSection> sections) {
         List<String> currentPath = append(ancestorPath, node.title);
         StringBuilder combined = new StringBuilder(node.ownText.toString().strip());
+        int firstChildSection = sections.size();
 
         for (Node child : node.children) {
             String bubbled = emit(child, currentPath, path, sections);
@@ -116,7 +130,10 @@ public final class SpecSectionSplitter implements ste.uzzo.kb.indexer.pipeline.S
             return text;
         }
 
-        sections.add(new SpecSection(idFor(path, currentPath), String.join(" / ", currentPath), text));
+        int endLine = sections.stream().skip(firstChildSection)
+                .mapToInt(SpecSection::startLine).min().orElse(node.lastLine + 1) - 1;
+        sections.add(new SpecSection(idFor(path, currentPath), String.join(" / ", currentPath), text,
+                node.startLine, endLine));
         return null;
     }
 
@@ -142,10 +159,14 @@ public final class SpecSectionSplitter implements ste.uzzo.kb.indexer.pipeline.S
         final String title;
         final StringBuilder ownText = new StringBuilder();
         final List<Node> children = new ArrayList<>();
+        final int startLine;
+        int lastLine;
 
-        Node(int level, String title) {
+        Node(int level, String title, int startLine) {
             this.level = level;
             this.title = title;
+            this.startLine = startLine;
+            this.lastLine = startLine;
         }
     }
 }

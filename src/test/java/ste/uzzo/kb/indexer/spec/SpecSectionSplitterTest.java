@@ -106,6 +106,34 @@ class SpecSectionSplitterTest {
         assertEquals("spec:billing/spec.md#overview", firstId);
     }
 
+    @Test
+    void sectionsCarryTheirLineRangeIncludingMergedChildren(@TempDir Path dir) throws IOException {
+        Path file = dir.resolve("spec.md");
+        String body = "word ".repeat(50);
+        Files.writeString(file, "# One\n\n" + body + "\n\n## Short\n\nTiny.\n\n# Two\n\n" + body + "\n");
+
+        List<SpecSection> sections = new SpecSectionSplitter().split(dir, file);
+
+        SpecSection one = findByHeadingPath(sections, "One").orElseThrow();
+        SpecSection two = findByHeadingPath(sections, "Two").orElseThrow();
+        assertEquals(1, one.startLine());
+        assertEquals(7, one.endLine(), "the merged child's lines belong to the parent");
+        assertEquals(9, two.startLine());
+        assertEquals(11, two.endLine());
+    }
+
+    @Test
+    void parentRangeStopsBeforeFirstStandaloneChild(@TempDir Path dir) throws IOException {
+        Path file = dir.resolve("spec.md");
+        String body = "word ".repeat(50);
+        Files.writeString(file, "# Parent\n\n" + body + "\n\n## Long\n\n" + body + "\n");
+
+        List<SpecSection> sections = new SpecSectionSplitter().split(dir, file);
+
+        assertEquals(4, findByHeadingPath(sections, "Parent").orElseThrow().endLine());
+        assertEquals(5, findByHeadingPath(sections, "Parent / Long").orElseThrow().startLine());
+    }
+
     private static Optional<SpecSection> findByHeadingPath(List<SpecSection> sections, String headingPath) {
         return sections.stream().filter(s -> s.headingPath().equals(headingPath)).findFirst();
     }

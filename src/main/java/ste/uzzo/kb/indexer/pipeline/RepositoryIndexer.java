@@ -265,6 +265,8 @@ public final class RepositoryIndexer implements Closeable, Reindexable {
         doc.add(new StringField("path", path, Field.Store.YES));
         doc.add(new TextField("headingPath", section.headingPath(), Field.Store.YES));
         doc.add(new TextField("text", section.text(), Field.Store.YES));
+        doc.add(new StoredField("startLine", section.startLine()));
+        doc.add(new StoredField("endLine", section.endLine()));
         return doc;
     }
 

@@ -26,6 +26,10 @@ import org.apache.lucene.index.IndexWriterConfig;
 import org.apache.lucene.search.IndexSearcher;
 import org.apache.lucene.store.ByteBuffersDirectory;
 import org.apache.lucene.store.Directory;
+import ste.uzzo.kb.indexer.analysis.IndexAnalyzers;
+import ste.uzzo.kb.indexer.pipeline.RepositoryIndexer;
+import ste.uzzo.kb.indexer.spec.SpecSectionSplitter;
+import ste.uzzo.kb.indexer.symbol.SymbolExtractor;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -104,6 +108,29 @@ class SnippetFetcherTest {
         try (Directory dir = index(w -> {
         })) {
             assertThrows(NoSuchElementException.class, () -> fetcher(dir, repo, 10_000).fetchById("sym:Nope#x"));
+        }
+    }
+
+    @Test
+    void fetchingASpecSectionReturnsOnlyThatSection(@TempDir Path repo) throws IOException {
+        String first = "first text ".repeat(25);
+        String second = "second text ".repeat(25);
+        Files.createDirectories(repo.resolve("docs"));
+        Files.writeString(repo.resolve("docs/guide.md"), "# First\n\n" + first + "\n\n# Second\n\n" + second + "\n");
+
+        Directory dir = new ByteBuffersDirectory();
+        IndexWriter writer = new IndexWriter(dir, new IndexWriterConfig(IndexAnalyzers.perField()));
+        try (RepositoryIndexer indexer = new RepositoryIndexer(writer, new SymbolExtractor(), new SpecSectionSplitter())) {
+            indexer.reindex(repo);
+            IndexSearcher searcher = indexer.acquireSearcher();
+            try {
+                Snippet snippet = new SnippetFetcher(searcher, repo, 10_000).fetchById("spec:docs/guide.md#second");
+
+                assertTrue(snippet.text().contains("second text"));
+                assertFalse(snippet.text().contains("first text"), "the section must not include other sections");
+            } finally {
+                indexer.releaseSearcher(searcher);
+            }
         }
     }
 
