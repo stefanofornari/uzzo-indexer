@@ -30,10 +30,12 @@
 |----|-------|--------|
 | runtime/US-000017 | The index persists on disk across process restarts | DONE |
 | runtime/US-000018 | A file watcher keeps the index up to date automatically | DONE |
+| runtime/US-000020 | Exclude chosen paths, such as the index folder, from indexing and watching | DONE |
+| runtime/US-000021 | An optional listener reports indexing and watcher activity | DONE |
 
 ---
 
-**Total Stories:** 19
+**Total Stories:** 21
 
 ### Keywords
 - stories

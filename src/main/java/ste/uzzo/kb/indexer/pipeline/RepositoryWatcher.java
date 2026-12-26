@@ -66,6 +66,8 @@ public final class RepositoryWatcher implements Closeable {
     private final List<Path> roots;
     private final long debounceNanos;
     private final Consumer<Exception> errorHandler;
+    private final ExcludedPaths excluded;
+    private final IndexingListener listener;
     private final WatchService watchService;
     private final Map<WatchKey, WatchedDir> watched = new ConcurrentHashMap<>();
     /** root -> nanoTime of its most recent event */
@@ -81,6 +83,19 @@ public final class RepositoryWatcher implements Closeable {
 
     public RepositoryWatcher(Reindexable reindexable, List<Path> roots, Duration debounce,
                              Consumer<Exception> errorHandler) throws IOException {
+        this(reindexable, roots, debounce, errorHandler, ExcludedPaths.none(), new IndexingListener() { });
+    }
+
+    /**
+     * @param excluded paths that are not watched; events for them never mark a root dirty
+     * @param listener told when a pass is triggered; a listener that throws is reported to
+     *                 {@code errorHandler} and never stops the watcher
+     */
+    public RepositoryWatcher(Reindexable reindexable, List<Path> roots, Duration debounce,
+                             Consumer<Exception> errorHandler, ExcludedPaths excluded,
+                             IndexingListener listener) throws IOException {
+        this.excluded = excluded;
+        this.listener = listener;
         this.reindexable = reindexable;
         this.roots = roots.stream().map(r -> r.toAbsolutePath().normalize()).toList();
         this.debounceNanos = debounce.toNanos();
@@ -120,6 +135,9 @@ public final class RepositoryWatcher implements Closeable {
 
     /** Package-visible so tests can inject events (an OVERFLOW cannot be produced on demand). */
     void onEvent(Path root, WatchEvent.Kind<?> kind, Path changed) {
+        if (changed != null && excluded.isExcluded(root, changed)) {
+            return;
+        }
         dirty.put(root, System.nanoTime());
         if (kind == StandardWatchEventKinds.ENTRY_CREATE && changed != null && Files.isDirectory(changed)) {
             try {
@@ -167,6 +185,11 @@ public final class RepositoryWatcher implements Closeable {
             Long last = dirty.get(root);
             if (last != null && now - last >= debounceNanos && dirty.remove(root, last)) {
                 try {
+                    listener.watcherPassTriggered(root);
+                } catch (RuntimeException e) {
+                    errorHandler.accept(e);
+                }
+                try {
                     reindexable.reindex(root);
                 } catch (IOException | RuntimeException e) {
                     errorHandler.accept(e);
@@ -179,7 +202,8 @@ public final class RepositoryWatcher implements Closeable {
         Files.walkFileTree(start, new SimpleFileVisitor<>() {
             @Override
             public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) throws IOException {
-                if (!dir.equals(start) && NOT_WATCHED.contains(dir.getFileName().toString())) {
+                if ((!dir.equals(start) && NOT_WATCHED.contains(dir.getFileName().toString()))
+                        || (!dir.equals(root) && excluded.isExcluded(root, dir))) {
                     return FileVisitResult.SKIP_SUBTREE;
                 }
                 WatchKey key = dir.register(watchService,

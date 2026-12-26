@@ -45,6 +45,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.HexFormat;
@@ -52,6 +53,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 
 /**
  * Walks a repository, classifies its files, and keeps the index in sync with
@@ -72,6 +74,8 @@ public final class RepositoryIndexer implements Closeable, Reindexable {
     private final SymbolSource symbolSource;
     private final SpecSource specSource;
     private final BiConsumer<Path, Exception> onFileError;
+    private final ExcludedPaths excluded;
+    private final IndexingListener listener;
 
     public RepositoryIndexer(IndexWriter writer, SymbolSource symbolSource, SpecSource specSource) throws IOException {
         this(writer, symbolSource, specSource, (path, error) -> { });
@@ -83,8 +87,22 @@ public final class RepositoryIndexer implements Closeable, Reindexable {
      */
     public RepositoryIndexer(IndexWriter writer, SymbolSource symbolSource, SpecSource specSource,
                              BiConsumer<Path, Exception> onFileError) throws IOException {
+        this(writer, symbolSource, specSource, onFileError, ExcludedPaths.none(), new IndexingListener() { });
+    }
+
+    /**
+     * @param excluded paths that are never indexed (and purged if they were); relative paths are resolved
+     *                 against the root of each pass
+     * @param listener told about rescans and files; a listener that throws is reported to {@code onFileError}
+     *                 and never stops the pass
+     */
+    public RepositoryIndexer(IndexWriter writer, SymbolSource symbolSource, SpecSource specSource,
+                             BiConsumer<Path, Exception> onFileError, ExcludedPaths excluded,
+                             IndexingListener listener) throws IOException {
         this.writer = writer;
         this.onFileError = onFileError;
+        this.excluded = excluded;
+        this.listener = listener;
         this.searcherManager = new SearcherManager(writer, null);
         this.symbolSource = symbolSource;
         this.specSource = specSource;
@@ -98,32 +116,83 @@ public final class RepositoryIndexer implements Closeable, Reindexable {
      */
     @Override
     public synchronized void reindex(Path root) throws IOException {
-        RepositoryClassifier classifier = new RepositoryClassifier(new FileClassifier(GitIgnoreMatcher.forRoot(root)));
+        long started = System.nanoTime();
+        int[] counts = new int[IndexFileResult.Status.values().length];
+        notifyListener(root, l -> l.rescanStarted(root));
+        Exception failure = null;
+        try {
+            rescan(root, counts);
+        } catch (IOException | RuntimeException e) {
+            failure = e;
+            throw e;
+        } finally {
+            IndexingListener.RescanSummary summary = new IndexingListener.RescanSummary(
+                    counts[IndexFileResult.Status.INDEXED.ordinal()],
+                    counts[IndexFileResult.Status.UNCHANGED.ordinal()],
+                    counts[IndexFileResult.Status.REMOVED.ordinal()],
+                    counts[IndexFileResult.Status.IGNORED.ordinal()],
+                    counts[IndexFileResult.Status.FAILED.ordinal()],
+                    Duration.ofNanos(System.nanoTime() - started), failure);
+            notifyListener(root, l -> l.rescanEnded(root, summary));
+        }
+    }
+
+    private void rescan(Path root, int[] counts) throws IOException {
+        RepositoryClassifier classifier = new RepositoryClassifier(
+                new FileClassifier(GitIgnoreMatcher.forRoot(root)), path -> excluded.isExcluded(root, path));
         Map<String, String> knownHashes = readKnownFileHashes();
         Set<String> seenPaths = new HashSet<>();
 
         for (ClassifiedFile classified : classifier.classify(root)) {
+            String relativePath = relativePath(root, classified.path());
             if (classified.classification() == FileClassification.IGNORE) {
+                report(root, relativePath, IndexFileResult.of(IndexFileResult.Status.IGNORED), counts);
                 continue;
             }
-            String relativePath = root.relativize(classified.path()).toString().replace('\\', '/');
             seenPaths.add(relativePath);
+            IndexFileResult result;
             try {
-                indexClassified(root, classified, relativePath, knownHashes.get(relativePath));
+                boolean written = indexClassified(root, classified, relativePath, knownHashes.get(relativePath));
+                result = IndexFileResult.of(written ? IndexFileResult.Status.INDEXED : IndexFileResult.Status.UNCHANGED);
             } catch (AlreadyClosedException e) {
                 throw e; // the indexer is shutting down: not a per-file problem
             } catch (IOException | RuntimeException e) {
                 onFileError.accept(classified.path(), e);
+                result = IndexFileResult.failed(String.valueOf(e.getMessage()));
             }
+            report(root, relativePath, result, counts);
         }
 
         for (String knownPath : knownHashes.keySet()) {
             if (!seenPaths.contains(knownPath)) {
                 writer.deleteDocuments(new Term("path", knownPath));
+                report(root, knownPath, IndexFileResult.of(IndexFileResult.Status.REMOVED), counts);
             }
         }
 
         searcherManager.maybeRefresh();
+    }
+
+    private void report(Path root, String relativePath, IndexFileResult result, int[] counts) {
+        counts[result.status().ordinal()]++;
+        notifyListener(root, l -> l.fileProcessed(root, relativePath, result));
+    }
+
+    /** Calls the listener, turning anything it throws into an error report so it can never stop the pass. */
+    private void notifyListener(Path root, Consumer<IndexingListener> call) {
+        try {
+            call.accept(listener);
+        } catch (RuntimeException e) {
+            try {
+                onFileError.accept(root, e);
+            } catch (RuntimeException ignored) {
+                // the error callback itself is broken: nothing left to tell
+            }
+        }
+    }
+
+    private static String relativePath(Path root, Path file) {
+        return root.relativize(file).toString().replace('\\', '/');
     }
 
     /**
@@ -134,8 +203,16 @@ public final class RepositoryIndexer implements Closeable, Reindexable {
      */
     public synchronized IndexFileResult indexFile(Path root, Path file) throws IOException {
         Path absolute = (file.isAbsolute() ? file : root.resolve(file)).normalize();
-        String relativePath = root.relativize(absolute).toString().replace('\\', '/');
-        FileClassification classification = new FileClassifier(GitIgnoreMatcher.forRoot(root)).classify(absolute);
+        String relativePath = relativePath(root, absolute);
+        IndexFileResult result = indexOneFile(root, absolute, relativePath);
+        notifyListener(root, l -> l.fileProcessed(root, relativePath, result));
+        return result;
+    }
+
+    private IndexFileResult indexOneFile(Path root, Path absolute, String relativePath) throws IOException {
+        FileClassification classification = excluded.isExcluded(root, absolute)
+                ? FileClassification.IGNORE
+                : new FileClassifier(GitIgnoreMatcher.forRoot(root)).classify(absolute);
         try {
             if (classification == FileClassification.IGNORE) {
                 writer.deleteDocuments(new Term("path", relativePath)); // as reindex() would, if it was indexed before
