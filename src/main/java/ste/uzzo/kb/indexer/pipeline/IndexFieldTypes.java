@@ -35,8 +35,8 @@ import java.util.Map;
  * exact-match indexed, tokenized for search, or stored only. Passing such a
  * document straight to {@code IndexWriter.updateDocument} would silently
  * degrade every previously-searchable field to stored-only, breaking
- * {@code Search} and {@code Neighbors} for that document. Anything that
- * needs to rewrite an already-indexed document (like {@code AddSummary})
+ * search and neighbor lookup for that document. Anything that
+ * needs to rewrite an already-indexed document (like {@code DocumentSummaryWriter})
  * must rebuild it through here first.
  */
 public final class IndexFieldTypes {

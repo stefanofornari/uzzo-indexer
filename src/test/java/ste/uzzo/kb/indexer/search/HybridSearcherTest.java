@@ -97,7 +97,7 @@ class HybridSearcherTest {
             index(dir, writer -> writer.addDocument(symbolDoc("sym:A#run", "A.java", "invoiceProcessor")));
 
             // No document in this index has ever had an "embedding" field written —
-            // the realistic state before AddSummary has been called on anything.
+            // the realistic state before any summary has been added.
             List<SearchHit> hits = assertDoesNotThrow(() -> search(dir, "invoiceProcessor", 5, text -> new float[]{1f, 0f}));
 
             assertTrue(hits.stream().anyMatch(h -> h.id().equals("sym:A#run")));

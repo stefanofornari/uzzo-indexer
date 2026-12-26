@@ -18,15 +18,15 @@ This document describes how Uzzo Indexer is built, tested, and run.
   2. Write the minimal production code to make it pass.
   3. Refactor with the suite green.
   4. Re-check the story's acceptance criteria and iterate.
-- Keep indexer logic in `ste.uzzo.kb.indexer.*` and tool wrappers in `ste.uzzo.kb.tools`, so behavior is testable without a live LangChain4j agent.
+- Keep all logic in `ste.uzzo.kb.indexer.*`; LangChain4j tool wrappers belong to Uzzo LLM.
 - Verify stories against their acceptance criteria in `uzz/stories/`.
-- Never regenerate summaries or embeddings during `reindex()`; they are written on demand through `AddSummary`.
+- Never regenerate summaries or embeddings during `reindex()`; they are written on demand through `DocumentSummaryWriter`.
 
 ## Build and Execution
 
 - **Build**: `mvn compile`
 - **Test**: `mvn test`
-- **Run**: No bootstrap/`Main` class exists yet; the embedding application constructs the indexer and tools.
+- **Run**: No bootstrap/`Main` class exists yet; the embedding application constructs the indexer objects.
 
 ### Keywords
 - development-framework

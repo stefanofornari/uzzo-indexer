@@ -109,7 +109,7 @@ class DocumentSummaryWriterTest {
             }
 
             try (DirectoryReader reader = DirectoryReader.open(dir)) {
-                // "calls" must still be exact-match queryable — proving AddSummary didn't
+                // "calls" must still be exact-match queryable — proving addSummary didn't
                 // degrade it to stored-only while rewriting the document.
                 TopDocs found = new IndexSearcher(reader)
                         .search(new TermQuery(new Term("calls", "com.acme.Bar.baz")), 1);

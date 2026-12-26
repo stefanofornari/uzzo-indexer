@@ -11,7 +11,7 @@ This standard applies to all production and test code in Uzzo Indexer.
 - Favour composition over duplication.
 - Write code that is easy to test.
 - Never fabricate data: an unknown value is represented explicitly (empty, absent, or a failure), never invented.
-- Keep the indexer logic independent from the LangChain4j tool wrappers so it can be tested without an agent.
+- Keep the indexer logic independent from agent frameworks so it can be tested without an agent.
 
 ## Java Conventions
 

@@ -1,8 +1,12 @@
 # uzz-kb-indexer
 
-A Lucene-backed index over a codebase and its specs, plus a set of LangChain4j
-tools that let an LLM agent navigate and understand a repository — search,
-read, trace calls, summarize — **without reading every file into context**.
+A Lucene-backed index over a codebase and its specs, the base for letting an LLM
+agent navigate and understand a repository — search, read, trace calls,
+summarize — **without reading every file into context**.
+
+The LangChain4j tools built on this library are part of
+[Uzzo LLM](https://github.com/stefanofornari/uzzo-llm) (`IndexerTools`). Their last
+implementation here is commit `507e317`.
 
 ## Goal & context
 
@@ -10,25 +14,23 @@ LLM agents working in a codebase default to one of two bad options: read
 everything (burns tokens fast, doesn't scale past a small repo) or read
 nothing and guess. This project exists to give an agent a third option: a
 searchable, incrementally-maintained index of the repository's code and
-specs, exposed as a small set of tools, so the agent reads only what it
-actually decided it needed.
+specs, so the agent reads only what it actually decided it needed.
 
 The design rests on three principles, each enforced structurally, not just
 by convention:
 
-- **Never return full document bodies from search.** `Search` returns ids,
-  paths, and scores — nothing else. The result type (`SearchHit`) has no
-  field that could hold a body. Getting the actual source is a deliberate,
-  separate step (`FetchSnippet`).
+- **Never return full document bodies from search.** A hit (`SearchHit`) carries
+  id, path, names and score, and has no field that could hold a body. Getting
+  the source is a deliberate, separate step (`SnippetFetcher`).
 - **Hybrid retrieval, not keyword-only.** A query is matched both by BM25
   (exact vocabulary) and by vector similarity over summary embeddings
   (concept match), merged by reciprocal rank fusion — so a query like
   "where do we handle timeouts" can still find a method named
   `expireSession`.
 - **Never fabricate.** A file with no summary yet is shown as explicitly
-  unsummarized (`RepoMap`), not skipped and not guessed at. A method with no
-  javadoc gets an empty description (`Outline`), never an invented one. An
-  unresolved call is simply omitted (`Neighbors`), not silently assumed.
+  unsummarized (`RepoMapBuilder`), not skipped and not guessed at. A method with
+  no javadoc gets an empty description (`FileOutliner`), never an invented one. An
+  unresolved call is simply omitted (`NeighborFinder`), not silently assumed.
 
 The index is built incrementally (unchanged files are never re-parsed;
 changed files are replaced; deleted files are purged) and persists on disk,
@@ -37,43 +39,25 @@ rebuilding understanding it already had.
 
 Full requirements and acceptance criteria for every piece of this live in
 [`uzz/stories/`](uzz/stories/index.md), organized by domain
-(`indexing`, `tools`, `runtime`). This README is the orientation layer; that
+(`indexing`, `query`, `runtime`). This README is the orientation layer; that
 backlog is the source of truth for exact behavior.
 
-## Tools implemented
+## Query classes
 
-Each tool is a thin `@Tool`-annotated wrapper (package `ste.uzzo.kb.tools`)
-around a real, independently-testable class (package
-`ste.uzzo.kb.indexer.*`) that carries all the actual logic. This split
-exists so every tool's behavior can be verified without needing a live
-LangChain4j agent — the wrapper layer only translates calling conventions.
+All logic lives in `ste.uzzo.kb.indexer.*`, testable without any agent framework.
 
-| Tool | What it does | Backing class |
-|---|---|---|
-| **Search** | Hybrid (BM25 + vector) query, returns ranked hits with no body content | `indexer.search.HybridSearcher` |
-| **FetchSnippet** | Returns exact, capped source text for an id — clearly marked if truncated | `indexer.snippet.SnippetFetcher` |
-| **Outline** | A file's signatures and first javadoc line, in source order, no bodies | `indexer.outline.FileOutliner` |
-| **Neighbors** | Call-graph edges in either direction (`callees` / `callers`) for a method id | `indexer.neighbors.NeighborFinder` |
-| **AddSummary** | Attaches an LLM-written summary (+ keywords, responsibilities) to a document, then embeds it | `indexer.summary.DocumentSummaryWriter` |
-| **RepoMap** | Nested file-tree view, each file showing its summary line if it has one | `indexer.repomap.RepoMapBuilder` |
-| **IndexFile** | Makes one added/edited/deleted file searchable immediately; returns `INDEXED`, `UNCHANGED`, `REMOVED`, `IGNORED` or `FAILED: reason` | `indexer.pipeline.IndexFileService` |
+| Class | What it does |
+|---|---|
+| `search.HybridSearcher` | Hybrid (BM25 + vector) query, ranked hits with no body content |
+| `snippet.SnippetFetcher` | Exact, capped source text for an id, clearly marked if truncated |
+| `outline.FileOutliner` | A file's signatures and first javadoc line, in source order, no bodies |
+| `neighbors.NeighborFinder` | Call-graph edges in either direction for a method id |
+| `summary.DocumentSummaryWriter` | Attaches a summary (+ keywords, responsibilities) to a document, then embeds it |
+| `repomap.RepoMapBuilder` | Nested file-tree view, each file showing its summary line if it has one |
+| `pipeline.IndexFileService` | Makes one added/edited/deleted file searchable immediately |
 
-A typical loop: `Search` → `Outline` a promising file → `FetchSnippet` the
-one method that matters → `AddSummary` once you understand it, so the next
-visit (yours or a future session's) doesn't pay that cost again. After the agent
-adds or edits a file itself, `IndexFile` makes it searchable on the spot instead of
-waiting for the watcher.
-
-Two things worth knowing if you're wiring these into an `AiServices`
-instance yourself:
-
-- There is currently **no assembled bootstrap/`Main`** that constructs all
-  six tools and hands them to LangChain4j — each tool's constructor takes
-  the indexer-side object it wraps (e.g. `new SearchTool(hybridSearcher)`),
-  and wiring them together is left to the embedding application.
-- `Neighbors`'s `direction` parameter is a plain `String` (`"callees"` /
-  `"callers"`), parsed internally, rather than a Java `enum` tool parameter
-  — see that tool's notes for why.
+The query classes and `DocumentSummaryWriter` work on the `IndexSearcher` they are
+constructed with: acquire a fresh one to see later changes.
 
 ## Indexer service: how to use it
 
@@ -142,34 +126,33 @@ and retried on the next pass; `close()` lets a running pass finish before stoppi
 
 ### Indexing one file on demand
 
-`IndexFileService` (wrapped by the `IndexFile` tool) brings the index in line with a
-single file and returns only once a `Search` can see the change. It works with or
+`IndexFileService` brings the index in line with a
+single file and returns only once a search can see the change. It works with or
 without a running watcher, and for any file under one of the roots you give it:
 
 ```java
 IndexFileService service = new IndexFileService(indexer, List.of(repoRoot, otherRoot));
-IndexFileTool tool = new IndexFileTool(service);   // register with your LangChain4j agent
+IndexFileResult result = service.indexFile("src/main/java/Foo.java");
 ```
 
 The path may be absolute or relative to a root; `../` cannot be used to leave a root.
 A deleted file is purged, an ignored file is reported as `IGNORED` (and purged if it was
 indexed before), and a file that cannot be indexed comes back as `FAILED: reason` with its
 previous documents left in place. It shares the lock with `reindex()`, so it simply waits
-if a pass is running. It does not write a summary; that is still `AddSummary`.
+if a pass is running. It does not write a summary; that is `DocumentSummaryWriter`.
 
 ### Reading the index
 
-Tools need an `IndexSearcher`. `RepositoryIndexer` owns a `SearcherManager`
+Queries need an `IndexSearcher`. `RepositoryIndexer` owns a `SearcherManager`
 internally, so reads should go through it rather than opening a second,
 unmanaged reader:
 
 ```java
 IndexSearcher searcher = indexer.acquireSearcher();
 try {
-    var searchTool = new ste.uzzo.kb.tools.SearchTool(
-        new ste.uzzo.kb.indexer.search.HybridSearcher(
-            searcher, IndexAnalyzers.perField(), embeddingGenerator));
-    // ... use the tool ...
+    var hybrid = new ste.uzzo.kb.indexer.search.HybridSearcher(
+        searcher, IndexAnalyzers.perField(), embeddingGenerator);
+    var hits = hybrid.search("where do we handle timeouts", 10);
 } finally {
     indexer.releaseSearcher(searcher);
 }
@@ -186,13 +169,13 @@ deterministic id (`file:`, `sym:`, `spec:` prefixes), so re-indexing updates
 a document in place rather than duplicating it.
 
 Summaries and embeddings are **not** generated automatically during
-`reindex()`. They're written on demand, by `AddSummary`, when an agent has
+`reindex()`. They're written on demand, by `DocumentSummaryWriter`, when an agent has
 actually read and understood something — this is a deliberate choice over a
 batch/local-LLM summarization pass (see
-[`tools/US-000015`](uzz/stories/tools/US-000015/notes.md) for the
+[`indexing/US-000015`](uzz/stories/indexing/US-000015/notes.md) for the
 reasoning). A freshly indexed repository is fully searchable by keyword
-immediately; concept search and `RepoMap` summary lines fill in gradually
-as `AddSummary` gets used.
+immediately; concept search and repository map summary lines fill in gradually
+as summaries are added.
 
 ## Building and running
 
@@ -207,14 +190,14 @@ in-process ONNX embedding model — no network call, no API key), JUnit Jupiter
 
 ## Known limitations
 
-- **Call resolution is same-file only.** `Neighbors`/`SymbolUnit.calls()`
+- **Call resolution is same-file only.** `NeighborFinder`/`SymbolUnit.calls()`
   only resolves calls to methods declared in the same file being parsed —
   a call to a method in another file is never captured, even if that method
   is indexed elsewhere. See
   [`indexing/US-000009`](uzz/stories/indexing/US-000009/US-000009.md).
-- **No spec ↔ code cross-referencing.** A `trace()`-style tool (which
+- **No spec ↔ code cross-referencing.** A `trace()`-style query (which
   requirement does this class implement?) was deliberately scoped out when
-  the `tools` domain was defined — it needs a concept-dictionary/ID-matching
+  the query capabilities were defined — it needs a concept-dictionary/ID-matching
   mechanism that doesn't exist yet.
 - **The watcher is only as good as the OS notifications.** `RepositoryWatcher`
   ([`runtime/US-000018`](uzz/stories/runtime/US-000018/US-000018.md)) coalesces
@@ -227,10 +210,10 @@ in-process ONNX embedding model — no network call, no API key), JUnit Jupiter
   *indexed*; this list only keeps the noise out of the watcher.)
 - **`CachingSummaryService`/`SummaryGenerator`/`FileSummary`** (package
   `indexer.summary`) implement a batch, LLM-call-based summarization path
-  that predates the `AddSummary` design and is **not** currently wired into
-  `RepositoryIndexer` or used by any tool. They remain in the codebase as a
-  working, tested alternative, not dead code, but `AddSummary` is the active
-  path.
+  that predates the `DocumentSummaryWriter` design and is **not** currently wired into
+  `RepositoryIndexer` or used elsewhere. They remain in the codebase as a
+  working, tested alternative, not dead code, but `DocumentSummaryWriter` is the
+  active path.
 
 For the full, authoritative status of every piece of this (what's done,
 what's still open, and the reasoning behind every non-obvious decision),

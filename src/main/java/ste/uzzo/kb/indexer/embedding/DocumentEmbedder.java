@@ -54,7 +54,7 @@ public final class DocumentEmbedder {
     /**
      * Whether a document is allowed to carry an embedding at all — false for
      * method/constructor-level symbols, true otherwise. Exposed publicly so
-     * other code (e.g. {@code AddSummary}) enforces exactly this rule rather
+     * other code (e.g. {@code DocumentSummaryWriter}) enforces exactly this rule rather
      * than a second copy of it that could drift out of sync.
      */
     public static boolean isEligible(Document document) {

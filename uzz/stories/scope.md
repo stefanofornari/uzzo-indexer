@@ -3,15 +3,18 @@
 
 ## Overall Description
 
-Uzzo Indexer is a Lucene-backed index over a codebase and its specifications,
-plus a set of LangChain4j tools that let an LLM agent navigate and understand a
-repository — search, read, trace calls, summarize — without reading every file
-into context.
+Uzzo Indexer is a Lucene-backed index over a codebase and its specifications: a
+library that lets a consumer search, read, trace calls in and summarize a
+repository without reading every file.
+
+The LangChain4j tools that expose these capabilities to an LLM are not part of
+this project: they belong to [Uzzo LLM](https://github.com/stefanofornari/uzzo-llm)
+(`uzz/stories/indexer/scope.md`).
 
 Functional domains:
-- **Indexing**: classify repository files, extract symbol and spec units, analyze and rank them, embed summaries, and keep the index incrementally up to date with stable IDs.
-- **Tools**: the LangChain4j `@Tool` surface exposed to the agent (`Search`, `FetchSnippet`, `Outline`, `Neighbors`, `AddSummary`, `RepoMap`, `IndexFile`).
-- **Runtime**: on-disk persistence of the index and automatic synchronization through a file watcher.
+- **indexing**: classify repository files, extract symbol and spec units, analyze and rank them, record and embed summaries, and keep stable IDs. Domain scope: `indexing/scope.md`.
+- **query**: search, snippets, outlines, call neighbors and the repository map. Domain scope: `query/scope.md`.
+- **runtime**: on-disk persistence, file watching and single-file indexing. Domain scope: `runtime/scope.md`.
 
 **Embedding applications: index folder and activity reporting (decisions).** The library does not choose where the index lives: the application passes any path to `IndexDirectories.open(path)`, and `.uzz-index` inside the repository is only the example of the README. Two needs come from applications that keep the index inside the repository they index (first the UzzoMCP server, `uzzo-mcp/uzz/stories/indexer/scope.md`):
 - *Excluded paths.* The application tells the library which paths to leave alone, normally the index folder: `RepositoryIndexer` neither walks, classifies nor indexes them, `indexFile` reports `IGNORED` for a file under them (and removes it if it was indexed), and `RepositoryWatcher` neither watches them nor reacts to events in them. Without it, every commit of the index fires watcher events that trigger a new `reindex`, in a loop. The exclusion is explicit and optional: existing constructors keep their behaviour (nothing excluded beyond today's `.git`, `target`, `build`, `node_modules`, `.idea` for the watcher and `.gitignore` for the indexer), a new way to give a set of paths is added to both classes, paths may be absolute or relative to the root, links that resolve into an excluded path do not escape it, and a path that does not exist is not an error. No name, `.uzz-index` included, is hardcoded.
@@ -19,39 +22,21 @@ Functional domains:
 
 ## In-Scope Capabilities
 
-* **Indexing**:
-  - [x] Classify files as code, spec, documentation, or ignore, respecting `.gitignore`.
-  - [x] Extract class-, interface-, method-, and constructor-level symbol units with signatures, javadoc, and line ranges.
-  - [x] Split specification documents into heading-scoped sections carrying their full heading path.
-  - [x] Apply code-aware and prose-aware analyzers per field.
-  - [x] Generate and cache file summaries keyed by content hash and prompt version.
-  - [x] Store normalized summary embeddings on file, spec, and class-level documents.
-  - [x] Tune BM25 scoring separately for code and prose fields.
-  - [x] Re-index incrementally: skip unchanged files, replace changed ones, purge deleted ones.
-  - [x] Record outbound call edges on method-level symbol units.
-  - [x] Assign stable, deterministic IDs to every indexed document.
-
-* **Tools**:
-  - [x] `Search` returns ranked hits without full document bodies using hybrid BM25 + vector retrieval.
-  - [x] `FetchSnippet` returns capped, exact source text for an id.
-  - [x] `Outline` returns a file's signatures and first javadoc line without method bodies.
-  - [x] `Neighbors` traces call edges in both directions.
-  - [x] `AddSummary` records an LLM-written summary and triggers its embedding.
-  - [x] `RepoMap` shows the repository tree and is honest about missing summaries.
-  - [x] `IndexFile` makes a single added, edited, or deleted file searchable immediately.
-
-* **Runtime**:
-  - [x] The index persists on disk across process restarts.
-  - [x] A file watcher keeps the index up to date automatically.
-  - [ ] The embedding application can exclude paths (for example the index folder) from indexing and watching, with no hardcoded name.
-  - [ ] An optional `IndexingListener` reports rescan start/end with counts and elapsed time, per-file outcomes and watcher-triggered passes.
+* **indexing** (details in `indexing/scope.md`):
+  - [x] Incremental indexing of code and specs, with stable IDs, summaries and embeddings
+* **query** (details in `query/scope.md`):
+  - [x] Hybrid search, source snippets, file outlines, call neighbors, repository map
+* **runtime** (details in `runtime/scope.md`):
+  - [x] Persistent index, file watcher, single-file indexing
+  - [x] Exclusion of chosen paths from indexing and watching, optional activity listener
 
 ## Out-of-Scope / Future Enhancements
 
+* LangChain4j tools (Uzzo LLM).
 * Repo-wide call resolution: call edges are currently resolved within the same file only.
 * Spec-to-code cross-referencing (`trace()` style): needs a concept-dictionary/ID-matching mechanism that does not exist yet.
-* A bootstrap/`Main` class that assembles the tools and hands them to LangChain4j; wiring is left to the embedding application.
-* Automatic summarization during `reindex()`; summaries are written on demand through `AddSummary`.
+* A bootstrap/`Main` class that assembles the indexer; wiring is left to the consumer application.
+* Automatic summarization during `reindex()`; summaries are written on demand through `DocumentSummaryWriter`.
 * Logging by the library itself (`System.Logger` or any logging framework): the listener leaves it to the application.
 * Exclusion patterns (globs, regular expressions) and reading exclusions from a file; only explicit paths.
 * Metrics or progress percentages in the listener.
@@ -61,7 +46,7 @@ Functional domains:
 
 * **Development Toolchain**: Java 21, Maven, JUnit 5 (JUnit Jupiter 6.1.3), TDD workflow.
 * **Frameworks / Libraries**: Apache Lucene 10.5.1 (core, analysis-common, queryparser), JavaParser 3.28.2, LangChain4j 1.20.2-beta30 (including the in-process all-MiniLM-L6-v2 ONNX embedding model).
-* **Target Systems/Platforms**: JVM library embedded in an LLM agent application; no network or API key required for embeddings.
+* **Target Systems/Platforms**: JVM library embedded by a consumer application; no network or API key required for embeddings.
 * **Project Reference Docs**:
   - Project Overview: `uzz/project/overview.md`
   - Coding Standard: `uzz/project/coding_standard.md`
