@@ -19,6 +19,8 @@ package ste.uzzo.kb.indexer.symbol;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import com.github.javaparser.ParseProblemException;
+
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -26,6 +28,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SymbolExtractorTest {
@@ -113,6 +116,58 @@ class SymbolExtractorTest {
 
         SymbolUnit run = find(units, "com.acme.Foo.run").orElseThrow();
         assertTrue(run.calls().isEmpty(), "an unresolvable call should be omitted, not fail indexing");
+    }
+
+    @Test
+    void modernJavaSyntaxProducesItsSymbols(@TempDir Path repo) throws IOException {
+        Path file = repo.resolve("Order.java");
+        Files.writeString(file, """
+                package com.acme;
+                public record Order(int id) {
+                    public String describe(Object value) {
+                        String text = \"""
+                                hello
+                                \""";
+                        if (value instanceof String s) {
+                            return switch (s) {
+                                case "x" -> text;
+                                default -> s;
+                            };
+                        }
+                        return text;
+                    }
+                }
+                """);
+
+        List<SymbolUnit> units = new SymbolExtractor().extract(repo, file);
+
+        assertTrue(find(units, "com.acme.Order").isPresent(), "the record itself should be indexed");
+        assertTrue(find(units, "com.acme.Order.describe").isPresent(), "the method should be indexed");
+    }
+
+    @Test
+    void brokenFileFailsWithItsPosition(@TempDir Path repo) throws IOException {
+        Path file = repo.resolve("Broken.java");
+        Files.writeString(file, """
+                package com.acme;
+                public class Broken {
+                    void broken( {
+                }
+                """);
+
+        ParseProblemException error = assertThrows(ParseProblemException.class,
+                () -> new SymbolExtractor().extract(repo, file));
+
+        assertTrue(error.getMessage().contains("(line 3,col"), error.getMessage());
+    }
+
+    @Test
+    void nonUtf8FileStillFails(@TempDir Path repo) throws IOException {
+        Path file = repo.resolve("Latin1.java");
+        Files.write(file, new byte[]{(byte) 'c', (byte) 'l', (byte) 'a', (byte) 's', (byte) 's',
+                (byte) ' ', (byte) 'X', (byte) ' ', (byte) '{', (byte) ' ', (byte) 0xe9, (byte) '}'});
+
+        assertThrows(ParseProblemException.class, () -> new SymbolExtractor().extract(repo, file));
     }
 
     private static Optional<SymbolUnit> find(List<SymbolUnit> units, String fqn) {

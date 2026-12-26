@@ -16,7 +16,10 @@
  */
 package ste.uzzo.kb.indexer.symbol;
 
-import com.github.javaparser.StaticJavaParser;
+import com.github.javaparser.JavaParser;
+import com.github.javaparser.ParseProblemException;
+import com.github.javaparser.ParseResult;
+import com.github.javaparser.ParserConfiguration;
 import com.github.javaparser.ast.CompilationUnit;
 import com.github.javaparser.ast.Modifier;
 import com.github.javaparser.ast.Node;
@@ -60,7 +63,13 @@ import java.util.stream.Collectors;
 public final class SymbolExtractor implements ste.uzzo.kb.indexer.pipeline.SymbolSource {
 
     @Override    public List<SymbolUnit> extract(Path root, Path file) throws IOException {
-        CompilationUnit unit = StaticJavaParser.parse(file);
+        JavaParser parser = new JavaParser(new ParserConfiguration()
+                .setLanguageLevel(ParserConfiguration.LanguageLevel.BLEEDING_EDGE));
+        ParseResult<CompilationUnit> result = parser.parse(file);
+        if (!result.isSuccessful()) {
+            throw new ParseProblemException(result.getProblems());
+        }
+        CompilationUnit unit = result.getResult().orElseThrow();
         String relativePath = root.relativize(file).toString().replace('\\', '/');
         String packageName = unit.getPackageDeclaration().map(p -> p.getNameAsString()).orElse("");
 

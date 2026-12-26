@@ -20,6 +20,7 @@ Domain scope: `indexing/scope.md`
 | US-000009 | Record outbound call edges on method-level symbol units | DONE |
 | US-000010 | Assign stable, deterministic IDs to every indexed document | DONE |
 | US-000015 | A summary written by the consumer is recorded and embedded | DONE |
+| US-000022 | Parse current Java syntax when extracting symbols | DONE |
 
 ## query
 Domain scope: `query/scope.md`
