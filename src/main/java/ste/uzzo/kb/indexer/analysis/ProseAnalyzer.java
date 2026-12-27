@@ -31,7 +31,7 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Analyzer for natural-language fields (javadoc, summaries, spec text).
+ * Analyzer for natural-language fields (javadoc, summaries, kb text).
  *
  * <p>Uses the standard English stopword list minus "no" and "not": in
  * requirements text "SHALL NOT" and "SHALL" mean opposite things, so negation

@@ -30,8 +30,8 @@ import ste.uzzo.kb.indexer.analysis.IndexAnalyzers;
 import ste.uzzo.kb.indexer.similarity.IndexSimilarities;
 import ste.uzzo.kb.indexer.symbol.SymbolExtractor;
 import ste.uzzo.kb.indexer.symbol.SymbolUnit;
-import ste.uzzo.kb.indexer.spec.SpecSectionSplitter;
-import ste.uzzo.kb.indexer.spec.SpecSection;
+import ste.uzzo.kb.indexer.section.KbSectionSplitter;
+import ste.uzzo.kb.indexer.section.KbSection;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -50,7 +50,7 @@ class RepositoryIndexerTest {
         Files.writeString(repo.resolve("Foo.java"), fooWithMethod("run"));
         CountingSymbolSource counting = new CountingSymbolSource();
 
-        try (RepositoryIndexer indexer = newIndexer(counting, new SpecSectionSplitter())) {
+        try (RepositoryIndexer indexer = newIndexer(counting, new KbSectionSplitter())) {
             indexer.reindex(repo);
             indexer.reindex(repo);
             indexer.reindex(repo);
@@ -67,7 +67,7 @@ class RepositoryIndexerTest {
         Files.writeString(b, fooWithMethod("run", "B"));
         CountingSymbolSource counting = new CountingSymbolSource();
 
-        try (RepositoryIndexer indexer = newIndexer(counting, new SpecSectionSplitter())) {
+        try (RepositoryIndexer indexer = newIndexer(counting, new KbSectionSplitter())) {
             indexer.reindex(repo);
             assertEquals(2, counting.calls.get());
 
@@ -87,7 +87,7 @@ class RepositoryIndexerTest {
         Files.writeString(a, fooWithMethod("run", "A"));
         Files.writeString(b, fooWithMethod("run", "B"));
 
-        try (RepositoryIndexer indexer = newIndexer(new SymbolExtractor(), new SpecSectionSplitter())) {
+        try (RepositoryIndexer indexer = newIndexer(new SymbolExtractor(), new KbSectionSplitter())) {
             indexer.reindex(repo);
             Files.delete(a);
             indexer.reindex(repo);
@@ -117,7 +117,7 @@ class RepositoryIndexerTest {
                 }
                 """);
 
-        try (RepositoryIndexer indexer = newIndexer(new SymbolExtractor(), new SpecSectionSplitter())) {
+        try (RepositoryIndexer indexer = newIndexer(new SymbolExtractor(), new KbSectionSplitter())) {
             indexer.reindex(repo);
 
             Files.writeString(file, """
@@ -145,7 +145,7 @@ class RepositoryIndexerTest {
         Files.createDirectories(oldFile.getParent());
         Files.writeString(oldFile, fooWithMethod("run", "A"));
 
-        try (RepositoryIndexer indexer = newIndexer(new SymbolExtractor(), new SpecSectionSplitter())) {
+        try (RepositoryIndexer indexer = newIndexer(new SymbolExtractor(), new KbSectionSplitter())) {
             indexer.reindex(repo);
 
             Path newFile = repo.resolve("new/A.java");
@@ -166,16 +166,16 @@ class RepositoryIndexerTest {
     }
 
     @Test
-    void unchangedSpecFileIsNeverReSplit(@TempDir Path repo) throws IOException {
+    void unchangedKbFileIsNeverReSplit(@TempDir Path repo) throws IOException {
         Files.writeString(repo.resolve("spec.md"), "# Overview\n\nSome content.\n");
-        CountingSpecSource counting = new CountingSpecSource();
+        CountingKbSource counting = new CountingKbSource();
 
         try (RepositoryIndexer indexer = newIndexer(new SymbolExtractor(), counting)) {
             indexer.reindex(repo);
             indexer.reindex(repo);
         }
 
-        assertEquals(1, counting.calls.get(), "an unchanged spec file should only ever be split once");
+        assertEquals(1, counting.calls.get(), "an unchanged kb file should only ever be split once");
     }
 
 
@@ -185,7 +185,7 @@ class RepositoryIndexerTest {
         Files.writeString(repo.resolve("Good.java"), fooWithMethod("run", "Good"));
         List<Path> reported = new java.util.concurrent.CopyOnWriteArrayList<>();
 
-        try (RepositoryIndexer indexer = newIndexer(new SymbolExtractor(), new SpecSectionSplitter(),
+        try (RepositoryIndexer indexer = newIndexer(new SymbolExtractor(), new KbSectionSplitter(),
                 (path, error) -> reported.add(path))) {
             indexer.reindex(repo);
 
@@ -200,7 +200,7 @@ class RepositoryIndexerTest {
         Path file = repo.resolve("Foo.java");
         Files.writeString(file, "public class Foo { void run( {{{ ");
 
-        try (RepositoryIndexer indexer = newIndexer(new SymbolExtractor(), new SpecSectionSplitter())) {
+        try (RepositoryIndexer indexer = newIndexer(new SymbolExtractor(), new KbSectionSplitter())) {
             indexer.reindex(repo);
             assertEquals(0, count(indexer, "path", "Foo.java"), "a file that failed must not be recorded as indexed");
 
@@ -215,7 +215,7 @@ class RepositoryIndexerTest {
         Files.write(repo.resolve("Latin.java"), new byte[]{'/', '/', ' ', (byte) 0xE9, (byte) 0xFF, (byte) 0xFE});
         Files.writeString(repo.resolve("Good.java"), fooWithMethod("run", "Good"));
 
-        try (RepositoryIndexer indexer = newIndexer(new SymbolExtractor(), new SpecSectionSplitter())) {
+        try (RepositoryIndexer indexer = newIndexer(new SymbolExtractor(), new KbSectionSplitter())) {
             indexer.reindex(repo);
 
             assertTrue(count(indexer, "path", "Good.java") > 0);
@@ -228,7 +228,7 @@ class RepositoryIndexerTest {
         Files.writeString(repo.resolve("Foo.java"), fooWithMethod("run"));
         OverlapDetectingSymbolSource source = new OverlapDetectingSymbolSource();
 
-        try (RepositoryIndexer indexer = newIndexer(source, new SpecSectionSplitter())) {
+        try (RepositoryIndexer indexer = newIndexer(source, new KbSectionSplitter())) {
             Thread first = new Thread(() -> reindexQuietly(indexer, repo));
             Thread second = new Thread(() -> reindexQuietly(indexer, repo));
             first.start();
@@ -245,7 +245,7 @@ class RepositoryIndexerTest {
     void indexFileMakesANewFileSearchableAsSoonAsItReturns(@TempDir Path repo) throws IOException {
         Files.writeString(repo.resolve("Foo.java"), fooWithMethod("run"));
 
-        try (RepositoryIndexer indexer = newIndexer(new SymbolExtractor(), new SpecSectionSplitter())) {
+        try (RepositoryIndexer indexer = newIndexer(new SymbolExtractor(), new KbSectionSplitter())) {
             IndexFileResult result = indexer.indexFile(repo, repo.resolve("Foo.java"));
 
             assertEquals(IndexFileResult.Status.INDEXED, result.status());
@@ -258,7 +258,7 @@ class RepositoryIndexerTest {
         Files.writeString(repo.resolve("A.java"), fooWithMethod("run", "A"));
         Files.writeString(repo.resolve("B.java"), fooWithMethod("run", "B"));
 
-        try (RepositoryIndexer indexer = newIndexer(new SymbolExtractor(), new SpecSectionSplitter())) {
+        try (RepositoryIndexer indexer = newIndexer(new SymbolExtractor(), new KbSectionSplitter())) {
             indexer.indexFile(repo, repo.resolve("B.java"));
 
             assertEquals(0, count(indexer, "path", "A.java"), "other files must be left to reindex()/the watcher");
@@ -271,7 +271,7 @@ class RepositoryIndexerTest {
         Files.writeString(repo.resolve("Foo.java"), fooWithMethod("run"));
         CountingSymbolSource counting = new CountingSymbolSource();
 
-        try (RepositoryIndexer indexer = newIndexer(counting, new SpecSectionSplitter())) {
+        try (RepositoryIndexer indexer = newIndexer(counting, new KbSectionSplitter())) {
             indexer.indexFile(repo, repo.resolve("Foo.java"));
             IndexFileResult second = indexer.indexFile(repo, repo.resolve("Foo.java"));
 
@@ -284,7 +284,7 @@ class RepositoryIndexerTest {
     void indexFileAfterAReindexOfTheSameContentIsUnchanged(@TempDir Path repo) throws IOException {
         Files.writeString(repo.resolve("Foo.java"), fooWithMethod("run"));
 
-        try (RepositoryIndexer indexer = newIndexer(new SymbolExtractor(), new SpecSectionSplitter())) {
+        try (RepositoryIndexer indexer = newIndexer(new SymbolExtractor(), new KbSectionSplitter())) {
             indexer.reindex(repo);
 
             assertEquals(IndexFileResult.Status.UNCHANGED, indexer.indexFile(repo, repo.resolve("Foo.java")).status());
@@ -296,7 +296,7 @@ class RepositoryIndexerTest {
         Path file = repo.resolve("A.java");
         Files.writeString(file, "package com.acme;\npublic class A {\n    public void run() { }\n    public void v1() { }\n}\n");
 
-        try (RepositoryIndexer indexer = newIndexer(new SymbolExtractor(), new SpecSectionSplitter())) {
+        try (RepositoryIndexer indexer = newIndexer(new SymbolExtractor(), new KbSectionSplitter())) {
             indexer.indexFile(repo, file);
             Files.writeString(file, "package com.acme;\npublic class A {\n    public void run() { }\n    public void v2() { }\n}\n");
             IndexFileResult result = indexer.indexFile(repo, file);
@@ -314,7 +314,7 @@ class RepositoryIndexerTest {
         Files.writeString(a, fooWithMethod("run", "A"));
         Files.writeString(repo.resolve("B.java"), fooWithMethod("run", "B"));
 
-        try (RepositoryIndexer indexer = newIndexer(new SymbolExtractor(), new SpecSectionSplitter())) {
+        try (RepositoryIndexer indexer = newIndexer(new SymbolExtractor(), new KbSectionSplitter())) {
             indexer.reindex(repo);
             Files.delete(a);
             IndexFileResult result = indexer.indexFile(repo, a);
@@ -329,7 +329,7 @@ class RepositoryIndexerTest {
     void indexFileOnAFileThatNeverExistedFailsAndLeavesTheIndexAlone(@TempDir Path repo) throws IOException {
         Files.writeString(repo.resolve("B.java"), fooWithMethod("run", "B"));
 
-        try (RepositoryIndexer indexer = newIndexer(new SymbolExtractor(), new SpecSectionSplitter())) {
+        try (RepositoryIndexer indexer = newIndexer(new SymbolExtractor(), new KbSectionSplitter())) {
             indexer.reindex(repo);
             IndexFileResult result = indexer.indexFile(repo, repo.resolve("Nope.java"));
 
@@ -344,7 +344,7 @@ class RepositoryIndexerTest {
         Files.writeString(repo.resolve(".gitignore"), "Secret.java\n");
         Files.writeString(repo.resolve("Secret.java"), fooWithMethod("run", "Secret"));
 
-        try (RepositoryIndexer indexer = newIndexer(new SymbolExtractor(), new SpecSectionSplitter())) {
+        try (RepositoryIndexer indexer = newIndexer(new SymbolExtractor(), new KbSectionSplitter())) {
             IndexFileResult result = indexer.indexFile(repo, repo.resolve("Secret.java"));
 
             assertEquals(IndexFileResult.Status.IGNORED, result.status());
@@ -356,7 +356,7 @@ class RepositoryIndexerTest {
     void indexFileOnAFileThatBecameIgnoredPurgesItsDocuments(@TempDir Path repo) throws IOException {
         Files.writeString(repo.resolve("Secret.java"), fooWithMethod("run", "Secret"));
 
-        try (RepositoryIndexer indexer = newIndexer(new SymbolExtractor(), new SpecSectionSplitter())) {
+        try (RepositoryIndexer indexer = newIndexer(new SymbolExtractor(), new KbSectionSplitter())) {
             indexer.reindex(repo);
             assertTrue(count(indexer, "path", "Secret.java") > 0);
             Files.writeString(repo.resolve(".gitignore"), "Secret.java\n");
@@ -371,7 +371,7 @@ class RepositoryIndexerTest {
         Path file = repo.resolve("Foo.java");
         Files.writeString(file, fooWithMethod("run"));
 
-        try (RepositoryIndexer indexer = newIndexer(new SymbolExtractor(), new SpecSectionSplitter())) {
+        try (RepositoryIndexer indexer = newIndexer(new SymbolExtractor(), new KbSectionSplitter())) {
             indexer.indexFile(repo, file);
             Files.writeString(file, "public class Foo { void run( {{{ ");
             IndexFileResult result = indexer.indexFile(repo, file);
@@ -387,7 +387,7 @@ class RepositoryIndexerTest {
         Files.createDirectories(repo.resolve("sub"));
         Files.writeString(repo.resolve("sub/Foo.java"), fooWithMethod("run"));
 
-        try (RepositoryIndexer indexer = newIndexer(new SymbolExtractor(), new SpecSectionSplitter())) {
+        try (RepositoryIndexer indexer = newIndexer(new SymbolExtractor(), new KbSectionSplitter())) {
             IndexFileResult result = indexer.indexFile(repo, Path.of("sub/Foo.java"));
 
             assertEquals(IndexFileResult.Status.INDEXED, result.status());
@@ -401,7 +401,7 @@ class RepositoryIndexerTest {
         Files.writeString(repo.resolve("B.java"), fooWithMethod("run", "B"));
         OverlapDetectingSymbolSource source = new OverlapDetectingSymbolSource();
 
-        try (RepositoryIndexer indexer = newIndexer(source, new SpecSectionSplitter())) {
+        try (RepositoryIndexer indexer = newIndexer(source, new KbSectionSplitter())) {
             Thread pass = new Thread(() -> reindexQuietly(indexer, repo));
             pass.start();
             Thread.sleep(50); // let the pass get into extraction
@@ -453,17 +453,17 @@ class RepositoryIndexerTest {
         }
     }
 
-    private static RepositoryIndexer newIndexer(SymbolSource symbolSource, SpecSource specSource) throws IOException {
-        return newIndexer(symbolSource, specSource, (path, error) -> { });
+    private static RepositoryIndexer newIndexer(SymbolSource symbolSource, KbSource kbSource) throws IOException {
+        return newIndexer(symbolSource, kbSource, (path, error) -> { });
     }
 
-    private static RepositoryIndexer newIndexer(SymbolSource symbolSource, SpecSource specSource,
+    private static RepositoryIndexer newIndexer(SymbolSource symbolSource, KbSource kbSource,
                                                 java.util.function.BiConsumer<Path, Exception> onFileError) throws IOException {
         Directory dir = new ByteBuffersDirectory();
         IndexWriterConfig config = new IndexWriterConfig(IndexAnalyzers.perField());
         config.setSimilarity(IndexSimilarities.perField());
         IndexWriter writer = new IndexWriter(dir, config);
-        return new RepositoryIndexer(writer, symbolSource, specSource, onFileError);
+        return new RepositoryIndexer(writer, symbolSource, kbSource, onFileError);
     }
 
     private static String fooWithMethod(String methodName) {
@@ -485,12 +485,12 @@ class RepositoryIndexerTest {
         }
     }
 
-    private static final class CountingSpecSource implements SpecSource {
+    private static final class CountingKbSource implements KbSource {
         final AtomicInteger calls = new AtomicInteger();
-        private final SpecSectionSplitter delegate = new SpecSectionSplitter();
+        private final KbSectionSplitter delegate = new KbSectionSplitter();
 
         @Override
-        public List<SpecSection> split(Path root, Path file) throws IOException {
+        public List<KbSection> split(Path root, Path file) throws IOException {
             calls.incrementAndGet();
             return delegate.split(root, file);
         }

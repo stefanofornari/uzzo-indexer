@@ -28,7 +28,7 @@ import dev.langchain4j.model.embedding.onnx.allminilml6v2q.AllMiniLmL6V2Quantize
  * <p>Requires {@code dev.langchain4j:langchain4j-embeddings-all-minilm-l6-v2-q}
  * on the classpath (see pom.xml). Produces 384-dimensional vectors. The model
  * itself recommends embedding text of no more than ~256 tokens — well within
- * what a short file/spec/class summary needs, but worth knowing if this is
+ * what a short file/kb section/class summary needs, but worth knowing if this is
  * ever pointed at something longer.
  *
  * <p><b>Not verified against the real dependency.</b> This class was written

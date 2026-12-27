@@ -29,7 +29,7 @@ import java.util.function.Predicate;
 /**
  * Walks a repository directory and classifies every regular file it finds.
  * This is the entry point every other indexing stage consumes: it decides
- * which files get parsed as code, which as specs, and which are skipped
+ * which files get parsed as code, which as knowledge base documents, and which are skipped
  * entirely, before any parsing work happens.
  *
  * <p>An optional exclusion predicate is applied while walking: an excluded directory is not traversed

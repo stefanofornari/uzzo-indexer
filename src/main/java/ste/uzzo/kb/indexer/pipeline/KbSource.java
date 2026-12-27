@@ -16,19 +16,19 @@
  */
 package ste.uzzo.kb.indexer.pipeline;
 
-import ste.uzzo.kb.indexer.spec.SpecSection;
+import ste.uzzo.kb.indexer.section.KbSection;
 
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
 
 /**
- * Splits a spec file into sections. {@link ste.uzzo.kb.indexer.spec.SpecSectionSplitter}
+ * Splits a knowledge base (md) file into sections. {@link ste.uzzo.kb.indexer.section.KbSectionSplitter}
  * implements this; tests substitute a counting/failing fake to verify that
  * an unchanged file is never re-split.
  */
 @FunctionalInterface
-public interface SpecSource {
+public interface KbSource {
 
-    List<SpecSection> split(Path root, Path file) throws IOException;
+    List<KbSection> split(Path root, Path file) throws IOException;
 }

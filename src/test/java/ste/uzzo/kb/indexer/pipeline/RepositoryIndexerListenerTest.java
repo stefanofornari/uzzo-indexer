@@ -26,7 +26,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import ste.uzzo.kb.indexer.analysis.IndexAnalyzers;
 import ste.uzzo.kb.indexer.similarity.IndexSimilarities;
-import ste.uzzo.kb.indexer.spec.SpecSectionSplitter;
+import ste.uzzo.kb.indexer.section.KbSectionSplitter;
 import ste.uzzo.kb.indexer.symbol.SymbolExtractor;
 
 import java.io.IOException;
@@ -163,7 +163,7 @@ class RepositoryIndexerListenerTest {
         IndexWriterConfig config = new IndexWriterConfig(IndexAnalyzers.perField());
         config.setSimilarity(IndexSimilarities.perField());
         return new RepositoryIndexer(new IndexWriter(new ByteBuffersDirectory(), config), new SymbolExtractor(),
-                new SpecSectionSplitter(), onError, ExcludedPaths.none(), listener);
+                new KbSectionSplitter(), onError, ExcludedPaths.none(), listener);
     }
 
     private static int count(RepositoryIndexer indexer, String path) throws IOException {

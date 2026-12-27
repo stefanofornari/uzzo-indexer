@@ -18,12 +18,13 @@ package ste.uzzo.kb.indexer;
 
 /**
  * The category a repository file is routed to before indexing. Everything
- * downstream (symbol extraction, spec section splitting, summary generation)
+ * downstream (symbol extraction, kb section splitting, summary generation)
  * decides what to do with a file based on this classification.
  */
 public enum FileClassification {
     CODE,
-    SPEC,
+    /** Knowledge base documents (Markdown), split into heading sections. */
+    KB,
     DOC,
     IGNORE
 }

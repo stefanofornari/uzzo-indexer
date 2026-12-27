@@ -71,15 +71,15 @@ class DocumentEmbedderTest {
     }
 
     @Test
-    void specSectionIsEmbedded() {
-        Document spec = new Document();
-        spec.add(new StringField("type", "spec", Field.Store.YES));
-        spec.add(new StringField("summary", "describes the late-fee policy", Field.Store.YES));
+    void kbSectionIsEmbedded() {
+        Document kb = new Document();
+        kb.add(new StringField("type", "kb", Field.Store.YES));
+        kb.add(new StringField("summary", "describes the late-fee policy", Field.Store.YES));
 
         DocumentEmbedder embedder = new DocumentEmbedder(text -> new float[]{1f, 0f});
-        Document embedded = embedder.embed(spec);
+        Document embedded = embedder.embed(kb);
 
-        assertNotNull(embedded.getField("embedding"), "a spec section should be embedded");
+        assertNotNull(embedded.getField("embedding"), "a kb section should be embedded");
     }
 
     @Test

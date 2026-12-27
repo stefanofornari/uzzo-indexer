@@ -190,7 +190,7 @@ class RepositoryWatcherTest {
                 new org.apache.lucene.index.IndexWriter(new org.apache.lucene.store.ByteBuffersDirectory(), config);
         try (RepositoryIndexer indexer = new RepositoryIndexer(writer,
                 new ste.uzzo.kb.indexer.symbol.SymbolExtractor(),
-                new ste.uzzo.kb.indexer.spec.SpecSectionSplitter());
+                new ste.uzzo.kb.indexer.section.KbSectionSplitter());
              RepositoryWatcher watcher = new RepositoryWatcher(indexer, List.of(root), DEBOUNCE)) {
             watcher.start();
 

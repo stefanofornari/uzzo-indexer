@@ -24,7 +24,7 @@ package ste.uzzo.kb.indexer.search;
  * @param id          the document's stable id
  * @param path        the document's file path
  * @param fqn         the symbol's fully qualified name, or null if not a symbol
- * @param headingPath the spec section's heading path, or null if not a spec section
+ * @param headingPath the kb section's heading path, or null if not a kb section
  * @param score       the fused ranking score (higher is more relevant); not comparable across queries
  */
 public record SearchHit(String id, String path, String fqn, String headingPath, float score) {

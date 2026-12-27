@@ -32,13 +32,16 @@ import java.util.Comparator;
 import java.util.List;
 
 /**
- * Returns a file's symbols — signature, kind, and first javadoc line — in
- * source order, without any method body text. Only {@code type=symbol}
- * documents for the requested path are included; a {@code file:} or
- * {@code spec:} document sharing the same path is not a symbol and is
- * excluded.
+ * Returns the shape of a file, in source order and without any content. For
+ * a code file: its symbols — signature, kind, and first javadoc line — and
+ * not its {@code file:} document. For any other file: its {@code file:}
+ * document, followed by its {@code kb:} heading sections (Markdown only) with
+ * heading path, first text line and line range.
  */
 public final class FileOutliner {
+
+    /** The maximum length of the first text line of a section, beyond which it is cut with an ellipsis. */
+    static final int MAX_SECTION_LINE = 120;
 
     private final IndexSearcher searcher;
 
@@ -46,42 +49,65 @@ public final class FileOutliner {
         this.searcher = searcher;
     }
 
+    /**
+     * @return the symbols of a code file in source order; for any other indexed
+     *         file its whole-file entry followed by its knowledge base sections
+     *         (if any) in source order; empty if the file is not indexed
+     */
     public List<OutlineEntry> outline(String path) throws IOException {
+        List<OutlineEntry> symbols = byType(path, "symbol");
+        if (!symbols.isEmpty()) {
+            return symbols;
+        }
+        List<OutlineEntry> entries = new ArrayList<>(byType(path, "file"));
+        if (!entries.isEmpty()) {
+            entries.addAll(byType(path, "kb"));
+        }
+        return entries;
+    }
+
+    private List<OutlineEntry> byType(String path, String type) throws IOException {
         BooleanQuery query = new BooleanQuery.Builder()
-                .add(new TermQuery(new Term("type", "symbol")), BooleanClause.Occur.MUST)
+                .add(new TermQuery(new Term("type", type)), BooleanClause.Occur.MUST)
                 .add(new TermQuery(new Term("path", path)), BooleanClause.Occur.MUST)
                 .build();
         TopDocs topDocs = searcher.search(query, Integer.MAX_VALUE);
         StoredFields stored = searcher.storedFields();
 
-        List<Ranked> ranked = new ArrayList<>();
-        for (ScoreDoc scoreDoc : topDocs.scoreDocs) {
-            Document doc = stored.document(scoreDoc.doc);
-            var startLineField = doc.getField("startLine");
-            int startLine = startLineField != null ? startLineField.numericValue().intValue() : 0;
-            ranked.add(new Ranked(startLine, toEntry(doc)));
-        }
-        ranked.sort(Comparator.comparingInt(Ranked::startLine));
-
         List<OutlineEntry> entries = new ArrayList<>();
-        for (Ranked r : ranked) {
-            entries.add(r.entry());
+        for (ScoreDoc scoreDoc : topDocs.scoreDocs) {
+            entries.add(toEntry(stored.document(scoreDoc.doc), type));
         }
+        entries.sort(Comparator.comparingInt(OutlineEntry::startLine));
         return entries;
     }
 
-    private static OutlineEntry toEntry(Document doc) {
-        return new OutlineEntry(doc.get("id"), doc.get("kind"), doc.get("signature"), firstLineOf(doc.get("doc")));
+    private static OutlineEntry toEntry(Document doc, String type) {
+        int startLine = lineOf(doc, "startLine");
+        int endLine = lineOf(doc, "endLine");
+        return switch (type) {
+            case "file" -> new OutlineEntry(doc.get("id"), "file", "", "", 0, 0);
+            case "kb" -> new OutlineEntry(doc.get("id"), "section", doc.get("headingPath"),
+                    capped(firstLineOf(doc.get("text"))), startLine, endLine);
+            default -> new OutlineEntry(doc.get("id"), doc.get("kind"), doc.get("signature"),
+                    firstLineOf(doc.get("doc")), startLine, endLine);
+        };
+    }
+
+    private static String capped(String line) {
+        return line.length() <= MAX_SECTION_LINE ? line : line.substring(0, MAX_SECTION_LINE).strip() + "…";
+    }
+
+    private static int lineOf(Document doc, String field) {
+        var value = doc.getField(field);
+        return value != null ? value.numericValue().intValue() : 0;
     }
 
     private static String firstLineOf(String javadoc) {
         if (javadoc == null || javadoc.isBlank()) {
             return "";
         }
-        int newline = javadoc.indexOf('\n');
-        return newline < 0 ? javadoc.strip() : javadoc.substring(0, newline).strip();
+        return javadoc.strip().lines().findFirst().orElse("").strip();
     }
 
-    private record Ranked(int startLine, OutlineEntry entry) {
-    }
 }

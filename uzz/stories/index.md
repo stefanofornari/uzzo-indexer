@@ -32,6 +32,7 @@ Domain scope: `query/scope.md`
 | US-000013 | An outline returns a file's shape without method bodies | DONE |
 | US-000014 | Neighbors trace call edges in both directions | DONE |
 | US-000016 | The repository map shows the tree, honest about missing summaries | DONE |
+| US-000023 | An outline lists the sections of knowledge base files | DONE |
 
 ## runtime
 Domain scope: `runtime/scope.md`

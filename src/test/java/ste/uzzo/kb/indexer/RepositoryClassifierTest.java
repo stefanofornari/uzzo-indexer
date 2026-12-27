@@ -38,6 +38,35 @@ class RepositoryClassifierTest {
     }
 
     @Test
+    void classifiesXmlFileAsDocumentation(@TempDir Path repo) throws IOException {
+        Files.writeString(repo.resolve("pom.xml"), "<project/>");
+
+        List<ClassifiedFile> result = classify(repo);
+
+        assertEquals(FileClassification.DOC, classificationOf(result, repo.resolve("pom.xml")));
+    }
+
+    @Test
+    void classifiesMarkdownFileAsKb(@TempDir Path repo) throws IOException {
+        Files.writeString(repo.resolve("README.md"), "# Readme");
+
+        List<ClassifiedFile> result = classify(repo);
+
+        assertEquals(FileClassification.KB, classificationOf(result, repo.resolve("README.md")));
+    }
+
+    @Test
+    void classifiesAsciiDocAndGherkinFilesAsDocumentation(@TempDir Path repo) throws IOException {
+        Files.writeString(repo.resolve("guide.adoc"), "= Guide");
+        Files.writeString(repo.resolve("login.feature"), "Feature: Login");
+
+        List<ClassifiedFile> result = classify(repo);
+
+        assertEquals(FileClassification.DOC, classificationOf(result, repo.resolve("guide.adoc")));
+        assertEquals(FileClassification.DOC, classificationOf(result, repo.resolve("login.feature")));
+    }
+
+    @Test
     void classifiesGitignoredFileAsIgnore(@TempDir Path repo) throws IOException {
         Files.writeString(repo.resolve(".gitignore"), "*.class\n");
         Files.writeString(repo.resolve("Foo.class"), "binary");

@@ -21,7 +21,7 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * Classifies a single file as code, spec, documentation, or ignorable.
+ * Classifies a single file as code, knowledge base, documentation, or ignorable.
  *
  * <p>Gitignore exclusion is checked first and always wins. Extension mapping
  * decides everything else; an unrecognized extension is treated as ignorable
@@ -29,16 +29,25 @@ import java.util.Set;
  */
 public final class FileClassifier {
 
-    // In this project's convention, specs (scope.md, user stories,
-    // requirements) are written in Markdown/AsciiDoc/Gherkin — see notes.md
-    // for why .md is mapped to SPEC rather than DOC.
+    // In uzzo the knowledge base (scope.md, user stories, library articles)
+    // is written in Markdown, hence .md is mapped to KB rather than DOC.
     private static final Set<String> CODE_EXTENSIONS = Set.of(
             "java", "kt", "scala", "groovy", "py", "js", "ts", "go", "rb", "c", "cpp", "h", "cs"
     );
-    private static final Set<String> SPEC_EXTENSIONS = Set.of("md", "adoc", "feature");
-    private static final Set<String> DOC_EXTENSIONS = Set.of("txt", "rst");
+    private static final Set<String> KB_EXTENSIONS = Set.of("md");
+    private static final Set<String> DOC_EXTENSIONS = Set.of("txt", "rst", "xml", "adoc", "feature");
 
     private final GitIgnoreMatcher gitIgnore;
+
+    /** @return the extensions of the files classified as {@link FileClassification#CODE} */
+    public static Set<String> codeExtensions() {
+        return CODE_EXTENSIONS;
+    }
+
+    /** @return the extensions of the files classified as {@link FileClassification#KB} */
+    public static Set<String> kbExtensions() {
+        return KB_EXTENSIONS;
+    }
 
     public FileClassifier(GitIgnoreMatcher gitIgnore) {
         this.gitIgnore = gitIgnore;
@@ -53,8 +62,8 @@ public final class FileClassifier {
         if (CODE_EXTENSIONS.contains(extension)) {
             return FileClassification.CODE;
         }
-        if (SPEC_EXTENSIONS.contains(extension)) {
-            return FileClassification.SPEC;
+        if (KB_EXTENSIONS.contains(extension)) {
+            return FileClassification.KB;
         }
         if (DOC_EXTENSIONS.contains(extension)) {
             return FileClassification.DOC;

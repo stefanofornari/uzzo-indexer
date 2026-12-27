@@ -25,7 +25,7 @@
 ## Architecture
 
 - **`ste.uzzo.kb.indexer`** — classification (`RepositoryClassifier`, `FileClassifier`, `GitIgnoreMatcher`) and the incremental pipeline (`RepositoryIndexer`, `RepositoryWatcher`, `IndexFileService`, `IndexDirectories`), the optional `ExcludedPaths` (paths skipped by both indexer and watcher) and `IndexingListener` (logging-free hook reporting rescans, files and watcher passes).
-- **`ste.uzzo.kb.indexer.symbol` / `.spec`** — extraction of class/method units (`SymbolUnit`) and heading-scoped spec sections (`SpecSection`).
+- **`ste.uzzo.kb.indexer.symbol` / `.section`** — extraction of class/method units (`SymbolUnit`) and heading-scoped kb sections (`KbSection`).
 - **`ste.uzzo.kb.indexer.analysis` / `.similarity`** — per-field analyzers (`IndexAnalyzers`) and BM25 similarity tuning (`IndexSimilarities`).
 - **`ste.uzzo.kb.indexer.search`** — hybrid BM25 + KNN retrieval merged by reciprocal rank fusion (`HybridSearcher`).
 - **`ste.uzzo.kb.indexer.snippet` / `.outline` / `.neighbors` / `.repomap` / `.summary`** — the query and summary logic.

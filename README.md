@@ -68,7 +68,7 @@ import ste.uzzo.kb.indexer.pipeline.*;
 import ste.uzzo.kb.indexer.analysis.IndexAnalyzers;
 import ste.uzzo.kb.indexer.similarity.IndexSimilarities;
 import ste.uzzo.kb.indexer.symbol.SymbolExtractor;
-import ste.uzzo.kb.indexer.spec.SpecSectionSplitter;
+import ste.uzzo.kb.indexer.section.KbSectionSplitter;
 import org.apache.lucene.index.IndexWriter;
 import org.apache.lucene.index.IndexWriterConfig;
 import org.apache.lucene.store.Directory;
@@ -83,7 +83,7 @@ IndexWriterConfig config = new IndexWriterConfig(IndexAnalyzers.perField());
 config.setSimilarity(IndexSimilarities.perField());
 
 try (IndexWriter writer = new IndexWriter(dir, config);
-     RepositoryIndexer indexer = new RepositoryIndexer(writer, new SymbolExtractor(), new SpecSectionSplitter())) {
+     RepositoryIndexer indexer = new RepositoryIndexer(writer, new SymbolExtractor(), new KbSectionSplitter())) {
 
     indexer.reindex(repoRoot); // first run: indexes everything
     // ... later, any time: ...
@@ -160,12 +160,12 @@ try {
 
 ### What actually gets indexed
 
-A file is classified as `CODE`, `SPEC`, `DOC`, or `IGNORE` before anything
+A file is classified as `CODE`, `KB`, `DOC`, or `IGNORE` before anything
 else happens (`.gitignore`-aware). `CODE` files are parsed into one document
-per class/method/constructor (`SymbolUnit`); `SPEC` files (Markdown/AsciiDoc)
+per class/method/constructor (`SymbolUnit`); `KB` files (Markdown)
 are split into heading-scoped sections, each carrying its full heading path.
-Every document — file, symbol, or spec section — gets a stable,
-deterministic id (`file:`, `sym:`, `spec:` prefixes), so re-indexing updates
+Every document — file, symbol, or kb section — gets a stable,
+deterministic id (`file:`, `sym:`, `kb:` prefixes), so re-indexing updates
 a document in place rather than duplicating it.
 
 Summaries and embeddings are **not** generated automatically during

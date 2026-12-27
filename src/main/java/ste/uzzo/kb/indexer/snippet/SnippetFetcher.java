@@ -49,6 +49,10 @@ public final class SnippetFetcher {
 
     public Snippet fetchById(String id) throws IOException {
         TopDocs found = searcher.search(new TermQuery(new Term("id", id)), 1);
+        if (found.scoreDocs.length == 0 && id.startsWith("kb:") && !id.contains("#")) {
+            // A kb id without a section anchor means the whole document
+            found = searcher.search(new TermQuery(new Term("id", "file:" + id.substring(3))), 1);
+        }
         if (found.scoreDocs.length == 0) {
             throw new NoSuchElementException("no document with id " + id);
         }

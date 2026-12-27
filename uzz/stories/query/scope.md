@@ -9,6 +9,7 @@ The query domain reads the index: hybrid search, source snippets, file outlines,
   - [x] Ranked hits without document bodies, by hybrid BM25 + vector retrieval (`HybridSearcher`)
   - [x] Exact source text for an id, capped in size and marked when truncated (`SnippetFetcher`)
   - [x] A file's signatures and first javadoc line, without method bodies (`FileOutliner`)
+  - [x] The whole file and the heading sections of a markdown file, with ids and line ranges (`FileOutliner`)
   - [x] Call edges in both directions (`NeighborFinder`)
   - [x] Repository tree with summary lines, honest about missing summaries (`RepoMapBuilder`)
 

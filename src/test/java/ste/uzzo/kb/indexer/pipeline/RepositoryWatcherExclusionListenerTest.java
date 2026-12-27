@@ -22,7 +22,7 @@ import org.apache.lucene.store.FSDirectory;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import ste.uzzo.kb.indexer.analysis.IndexAnalyzers;
-import ste.uzzo.kb.indexer.spec.SpecSectionSplitter;
+import ste.uzzo.kb.indexer.section.KbSectionSplitter;
 import ste.uzzo.kb.indexer.symbol.SymbolExtractor;
 
 import java.nio.file.Files;
@@ -98,7 +98,7 @@ class RepositoryWatcherExclusionListenerTest {
         ExcludedPaths excluded = new ExcludedPaths(List.of(indexDir));
         IndexWriter writer = new IndexWriter(FSDirectory.open(indexDir), new IndexWriterConfig(IndexAnalyzers.perField()));
 
-        try (RepositoryIndexer indexer = new RepositoryIndexer(writer, new SymbolExtractor(), new SpecSectionSplitter(),
+        try (RepositoryIndexer indexer = new RepositoryIndexer(writer, new SymbolExtractor(), new KbSectionSplitter(),
                      (p, e) -> { }, excluded, counting);
              RepositoryWatcher watcher = new RepositoryWatcher(indexer, List.of(root), DEBOUNCE, e -> { }, excluded, counting)) {
             indexer.reindex(root);

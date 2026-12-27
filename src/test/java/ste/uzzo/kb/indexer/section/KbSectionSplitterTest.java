@@ -14,7 +14,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package ste.uzzo.kb.indexer.spec;
+package ste.uzzo.kb.indexer.section;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -29,7 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-class SpecSectionSplitterTest {
+class KbSectionSplitterTest {
 
     @Test
     void nestedHeadingProducesSectionWithFullHeadingPath(@TempDir Path dir) throws IOException {
@@ -39,7 +39,7 @@ class SpecSectionSplitterTest {
 
                 Some overview text about authentication that is definitely longer than two \
                 hundred characters so it will not be folded into any parent section, ensuring \
-                this section is emitted as its own indexed spec section for the test to verify \
+                this section is emitted as its own indexed kb section for the test to verify \
                 heading path correctness accurately here.
 
                 ### Login
@@ -56,7 +56,7 @@ class SpecSectionSplitterTest {
                 asserted precisely as expected here.
                 """);
 
-        List<SpecSection> sections = new SpecSectionSplitter().split(dir, file);
+        List<KbSection> sections = new KbSectionSplitter().split(dir, file);
 
         assertTrue(findByHeadingPath(sections, "Authentication / Login / AC-3").isPresent(),
                 "expected a section with heading path 'Authentication / Login / AC-3'");
@@ -78,12 +78,12 @@ class SpecSectionSplitterTest {
                 Just one short sentence.
                 """);
 
-        List<SpecSection> sections = new SpecSectionSplitter().split(dir, file);
+        List<KbSection> sections = new KbSectionSplitter().split(dir, file);
 
         assertTrue(findByHeadingPath(sections, "Parent Section / Short Child").isEmpty(),
                 "the short child section should not be indexed standalone");
 
-        Optional<SpecSection> parent = findByHeadingPath(sections, "Parent Section");
+        Optional<KbSection> parent = findByHeadingPath(sections, "Parent Section");
         assertTrue(parent.isPresent(), "expected the parent section to still be indexed");
         assertTrue(parent.get().text().contains("Just one short sentence."),
                 "expected the short child's text to be merged into the parent's text");
@@ -98,12 +98,12 @@ class SpecSectionSplitterTest {
         Files.writeString(first, "# Overview\n\nSome text.\n");
         Files.writeString(second, "# Overview\n\nSome text.\n");
 
-        SpecSectionSplitter splitter = new SpecSectionSplitter();
+        KbSectionSplitter splitter = new KbSectionSplitter();
         String firstId = splitter.split(dir, first).get(0).id();
         String secondId = splitter.split(dir, second).get(0).id();
 
         assertNotEquals(firstId, secondId);
-        assertEquals("spec:billing/spec.md#overview", firstId);
+        assertEquals("kb:billing/spec.md#overview", firstId);
     }
 
     @Test
@@ -112,10 +112,10 @@ class SpecSectionSplitterTest {
         String body = "word ".repeat(50);
         Files.writeString(file, "# One\n\n" + body + "\n\n## Short\n\nTiny.\n\n# Two\n\n" + body + "\n");
 
-        List<SpecSection> sections = new SpecSectionSplitter().split(dir, file);
+        List<KbSection> sections = new KbSectionSplitter().split(dir, file);
 
-        SpecSection one = findByHeadingPath(sections, "One").orElseThrow();
-        SpecSection two = findByHeadingPath(sections, "Two").orElseThrow();
+        KbSection one = findByHeadingPath(sections, "One").orElseThrow();
+        KbSection two = findByHeadingPath(sections, "Two").orElseThrow();
         assertEquals(1, one.startLine());
         assertEquals(7, one.endLine(), "the merged child's lines belong to the parent");
         assertEquals(9, two.startLine());
@@ -128,13 +128,13 @@ class SpecSectionSplitterTest {
         String body = "word ".repeat(50);
         Files.writeString(file, "# Parent\n\n" + body + "\n\n## Long\n\n" + body + "\n");
 
-        List<SpecSection> sections = new SpecSectionSplitter().split(dir, file);
+        List<KbSection> sections = new KbSectionSplitter().split(dir, file);
 
         assertEquals(4, findByHeadingPath(sections, "Parent").orElseThrow().endLine());
         assertEquals(5, findByHeadingPath(sections, "Parent / Long").orElseThrow().startLine());
     }
 
-    private static Optional<SpecSection> findByHeadingPath(List<SpecSection> sections, String headingPath) {
+    private static Optional<KbSection> findByHeadingPath(List<KbSection> sections, String headingPath) {
         return sections.stream().filter(s -> s.headingPath().equals(headingPath)).findFirst();
     }
 }

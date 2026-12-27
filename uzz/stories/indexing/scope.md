@@ -2,16 +2,16 @@
 **Version:** 0.0.0-SNAPSHOT
 
 ## Overall Description
-The indexing domain turns a repository into searchable documents: files are classified, code is split into symbols and specs into sections, each document gets a stable id, and only what changed is re-indexed. Summaries written by the consumer are recorded on documents and embedded.
+The indexing domain turns a repository into searchable documents: files are classified, code is split into symbols and knowledge base (md) documents into sections, each document gets a stable id, and only what changed is re-indexed. Summaries written by the consumer are recorded on documents and embedded.
 
 ## In-Scope Capabilities
 * **Indexing**:
-  - [x] Classify files as code, spec, documentation, or ignore, respecting `.gitignore`
+  - [x] Classify files as code, knowledge base (md), documentation, or ignore, respecting `.gitignore`
   - [x] Extract class-, interface-, method-, and constructor-level symbol units with signatures, javadoc, and line ranges
-  - [x] Split specification documents into heading-scoped sections carrying their full heading path
+  - [x] Split knowledge base (md) documents into heading-scoped sections carrying their full heading path
   - [x] Apply code-aware and prose-aware analyzers per field
   - [x] Generate and cache file summaries keyed by content hash and prompt version
-  - [x] Store normalized summary embeddings on file, spec, and class-level documents
+  - [x] Store normalized summary embeddings on file, kb section, and class-level documents
   - [x] Tune BM25 scoring separately for code and prose fields
   - [x] Re-index incrementally: skip unchanged files, replace changed ones, purge deleted ones
   - [x] Record outbound call edges on method-level symbol units

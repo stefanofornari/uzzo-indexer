@@ -14,17 +14,17 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package ste.uzzo.kb.indexer.spec;
+package ste.uzzo.kb.indexer.section;
 
 /**
  * One heading-scoped section of a specification document.
  *
- * @param id          stable identifier, e.g. {@code spec:docs/billing.md#invoicing/late-fees/ac-3}
+ * @param id          stable identifier, e.g. {@code kb:docs/billing.md#invoicing/late-fees/ac-3}
  * @param headingPath the section's full heading chain, e.g. {@code "Authentication / Login / AC-3"}
  * @param text        the section's own body text, with any short child sections merged in
  * @param startLine   1-based line of the section's heading
  * @param endLine     1-based last line of the section: the line before the first child indexed
  *                    as a section of its own, else the last non-blank line
  */
-public record SpecSection(String id, String headingPath, String text, int startLine, int endLine) {
+public record KbSection(String id, String headingPath, String text, int startLine, int endLine) {
 }

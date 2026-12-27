@@ -26,7 +26,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import ste.uzzo.kb.indexer.analysis.IndexAnalyzers;
 import ste.uzzo.kb.indexer.similarity.IndexSimilarities;
-import ste.uzzo.kb.indexer.spec.SpecSectionSplitter;
+import ste.uzzo.kb.indexer.section.KbSectionSplitter;
 import ste.uzzo.kb.indexer.symbol.SymbolExtractor;
 import ste.uzzo.kb.indexer.symbol.SymbolUnit;
 
@@ -151,7 +151,7 @@ class RepositoryIndexerExclusionTest {
 
     private static RepositoryIndexer newIndexer(IndexWriter writer, List<Path> excluded, SymbolSource source)
             throws IOException {
-        return new RepositoryIndexer(writer, source, new SpecSectionSplitter(),
+        return new RepositoryIndexer(writer, source, new KbSectionSplitter(),
                 (path, error) -> { }, new ExcludedPaths(excluded), new IndexingListener() { });
     }
 

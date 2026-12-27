@@ -35,7 +35,7 @@ import ste.uzzo.kb.indexer.FileClassification;
 import ste.uzzo.kb.indexer.FileClassifier;
 import ste.uzzo.kb.indexer.GitIgnoreMatcher;
 import ste.uzzo.kb.indexer.RepositoryClassifier;
-import ste.uzzo.kb.indexer.spec.SpecSection;
+import ste.uzzo.kb.indexer.section.KbSection;
 import ste.uzzo.kb.indexer.symbol.SymbolUnit;
 
 import java.io.Closeable;
@@ -72,22 +72,22 @@ public final class RepositoryIndexer implements Closeable, Reindexable {
     private final IndexWriter writer;
     private final SearcherManager searcherManager;
     private final SymbolSource symbolSource;
-    private final SpecSource specSource;
+    private final KbSource kbSource;
     private final BiConsumer<Path, Exception> onFileError;
     private final ExcludedPaths excluded;
     private final IndexingListener listener;
 
-    public RepositoryIndexer(IndexWriter writer, SymbolSource symbolSource, SpecSource specSource) throws IOException {
-        this(writer, symbolSource, specSource, (path, error) -> { });
+    public RepositoryIndexer(IndexWriter writer, SymbolSource symbolSource, KbSource kbSource) throws IOException {
+        this(writer, symbolSource, kbSource, (path, error) -> { });
     }
 
     /**
      * @param onFileError told about every file that could not be indexed (unparsable, not UTF-8, unreadable);
      *                    the pass carries on with the remaining files
      */
-    public RepositoryIndexer(IndexWriter writer, SymbolSource symbolSource, SpecSource specSource,
+    public RepositoryIndexer(IndexWriter writer, SymbolSource symbolSource, KbSource kbSource,
                              BiConsumer<Path, Exception> onFileError) throws IOException {
-        this(writer, symbolSource, specSource, onFileError, ExcludedPaths.none(), new IndexingListener() { });
+        this(writer, symbolSource, kbSource, onFileError, ExcludedPaths.none(), new IndexingListener() { });
     }
 
     /**
@@ -96,7 +96,7 @@ public final class RepositoryIndexer implements Closeable, Reindexable {
      * @param listener told about rescans and files; a listener that throws is reported to {@code onFileError}
      *                 and never stops the pass
      */
-    public RepositoryIndexer(IndexWriter writer, SymbolSource symbolSource, SpecSource specSource,
+    public RepositoryIndexer(IndexWriter writer, SymbolSource symbolSource, KbSource kbSource,
                              BiConsumer<Path, Exception> onFileError, ExcludedPaths excluded,
                              IndexingListener listener) throws IOException {
         this.writer = writer;
@@ -105,7 +105,7 @@ public final class RepositoryIndexer implements Closeable, Reindexable {
         this.listener = listener;
         this.searcherManager = new SearcherManager(writer, null);
         this.symbolSource = symbolSource;
-        this.specSource = specSource;
+        this.kbSource = kbSource;
     }
 
     /**
@@ -249,11 +249,11 @@ public final class RepositoryIndexer implements Closeable, Reindexable {
         // Extract before touching the index, so a failure leaves the previous documents (and the old hash,
         // hence a retry on the next pass) exactly as they were.
         List<SymbolUnit> symbols = List.of();
-        List<SpecSection> sections = List.of();
+        List<KbSection> sections = List.of();
         if (classified.classification() == FileClassification.CODE) {
             symbols = symbolSource.extract(root, classified.path());
-        } else if (classified.classification() == FileClassification.SPEC) {
-            sections = specSource.split(root, classified.path());
+        } else if (classified.classification() == FileClassification.KB) {
+            sections = kbSource.split(root, classified.path());
         }
 
         writer.deleteDocuments(new Term("path", relativePath));
@@ -261,8 +261,8 @@ public final class RepositoryIndexer implements Closeable, Reindexable {
         for (SymbolUnit unit : symbols) {
             writer.updateDocument(new Term("id", unit.id()), symbolDocument(unit, relativePath));
         }
-        for (SpecSection section : sections) {
-            writer.updateDocument(new Term("id", section.id()), specDocument(section, relativePath));
+        for (KbSection section : sections) {
+            writer.updateDocument(new Term("id", section.id()), kbDocument(section, relativePath));
         }
         return true;
     }
@@ -335,10 +335,10 @@ public final class RepositoryIndexer implements Closeable, Reindexable {
         return doc;
     }
 
-    private static Document specDocument(SpecSection section, String path) {
+    private static Document kbDocument(KbSection section, String path) {
         Document doc = new Document();
         doc.add(new StringField("id", section.id(), Field.Store.YES));
-        doc.add(new StringField("type", "spec", Field.Store.YES));
+        doc.add(new StringField("type", "kb", Field.Store.YES));
         doc.add(new StringField("path", path, Field.Store.YES));
         doc.add(new TextField("headingPath", section.headingPath(), Field.Store.YES));
         doc.add(new TextField("text", section.text(), Field.Store.YES));

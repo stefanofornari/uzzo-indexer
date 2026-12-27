@@ -14,7 +14,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package ste.uzzo.kb.indexer.spec;
+package ste.uzzo.kb.indexer.section;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -44,7 +44,7 @@ import java.util.stream.Collectors;
  * starting with {@code #} through {@code ######}). It does not special-case
  * headings that appear inside fenced code blocks — see notes.md.
  */
-public final class SpecSectionSplitter implements ste.uzzo.kb.indexer.pipeline.SpecSource {
+public final class KbSectionSplitter implements ste.uzzo.kb.indexer.pipeline.KbSource {
 
     private static final int MIN_SECTION_LENGTH = 200;
     private static final Pattern HEADING = Pattern.compile("^(#{1,6})\\s+(.*)$");
@@ -55,10 +55,10 @@ public final class SpecSectionSplitter implements ste.uzzo.kb.indexer.pipeline.S
      * @param repoRoot the repository root; section IDs use the file's path relative
      *                 to it, so same-named files in different directories never collide
      */
-    public List<SpecSection> split(Path repoRoot, Path file) throws IOException {
+    public List<KbSection> split(Path repoRoot, Path file) throws IOException {
         String relativePath = repoRoot.relativize(file).toString().replace('\\', '/');
         Node root = parse(Files.readString(file));
-        List<SpecSection> sections = new ArrayList<>();
+        List<KbSection> sections = new ArrayList<>();
         for (Node topLevel : root.children) {
             emit(topLevel, List.of(), relativePath, sections);
         }
@@ -109,7 +109,7 @@ public final class SpecSectionSplitter implements ste.uzzo.kb.indexer.pipeline.S
      * to this node's own parent if this node is itself too short to stand
      * alone (only possible when {@code ancestorPath} is non-empty).
      */
-    private String emit(Node node, List<String> ancestorPath, String path, List<SpecSection> sections) {
+    private String emit(Node node, List<String> ancestorPath, String path, List<KbSection> sections) {
         List<String> currentPath = append(ancestorPath, node.title);
         StringBuilder combined = new StringBuilder(node.ownText.toString().strip());
         int firstChildSection = sections.size();
@@ -131,8 +131,8 @@ public final class SpecSectionSplitter implements ste.uzzo.kb.indexer.pipeline.S
         }
 
         int endLine = sections.stream().skip(firstChildSection)
-                .mapToInt(SpecSection::startLine).min().orElse(node.lastLine + 1) - 1;
-        sections.add(new SpecSection(idFor(path, currentPath), String.join(" / ", currentPath), text,
+                .mapToInt(KbSection::startLine).min().orElse(node.lastLine + 1) - 1;
+        sections.add(new KbSection(idFor(path, currentPath), String.join(" / ", currentPath), text,
                 node.startLine, endLine));
         return null;
     }
@@ -144,8 +144,8 @@ public final class SpecSectionSplitter implements ste.uzzo.kb.indexer.pipeline.S
     }
 
     private static String idFor(String path, List<String> headingPath) {
-        String slugPath = headingPath.stream().map(SpecSectionSplitter::slug).collect(Collectors.joining("/"));
-        return "spec:" + path + "#" + slugPath;
+        String slugPath = headingPath.stream().map(KbSectionSplitter::slug).collect(Collectors.joining("/"));
+        return "kb:" + path + "#" + slugPath;
     }
 
     private static String slug(String title) {
