@@ -89,7 +89,7 @@ class RepositoryWatcherExclusionListenerTest {
 
     @Test
     void anIndexCommittedInsideTheRepositoryDoesNotLoop(@TempDir Path root) throws Exception {
-        Path indexDir = root.resolve(".uzz-index");
+        Path indexDir = root.resolve(".uzzo-index");
         Files.writeString(root.resolve("A.java"), "package p;\npublic class A { }\n");
         AtomicInteger passes = new AtomicInteger();
         IndexingListener counting = new IndexingListener() {

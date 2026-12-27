@@ -75,7 +75,7 @@ import org.apache.lucene.store.Directory;
 import java.nio.file.Path;
 
 Path repoRoot = Path.of("/path/to/your/repo");
-Path indexPath = Path.of("/path/to/your/repo/.uzz-index"); // pick any location
+Path indexPath = Path.of("/path/to/your/repo/.uzzo-index"); // pick any location
 
 Directory dir = IndexDirectories.open(indexPath); // persistent, on-disk
 

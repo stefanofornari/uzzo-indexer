@@ -44,13 +44,13 @@ class RepositoryIndexerExclusionTest {
     @Test
     void anExcludedDirectoryIsNotIndexed(@TempDir Path repo) throws IOException {
         writeClass(repo.resolve("kept/A.java"), "A");
-        writeClass(repo.resolve(".uzz-index/B.java"), "B");
+        writeClass(repo.resolve(".uzzo-index/B.java"), "B");
 
-        try (RepositoryIndexer indexer = newIndexer(repo, List.of(repo.resolve(".uzz-index")), new SymbolExtractor())) {
+        try (RepositoryIndexer indexer = newIndexer(repo, List.of(repo.resolve(".uzzo-index")), new SymbolExtractor())) {
             indexer.reindex(repo);
 
             assertTrue(count(indexer, "kept/A.java") > 0);
-            assertEquals(0, count(indexer, ".uzz-index/B.java"));
+            assertEquals(0, count(indexer, ".uzzo-index/B.java"));
         }
     }
 
